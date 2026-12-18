@@ -1,0 +1,4 @@
+name = "Signal"
+license = "GPL-3.0"
+description = "Dark, code-first documentation theme for driplane. Plain CSS and vanilla JS: no Sass, no npm."
+min_version = "0.146.0"

@@ -1,0 +1,8 @@
+{{- /* Page content without a leading heading: the template already shows the title as <h1>.
+       Also returns the same content as plain text, without heading anchors, for cards and search. */ -}}
+{{- $c := string .Content -}}
+{{- $stripped := replaceRE `^\s*<h[1-3][^>]*>.*?</h[1-3]>` "" $c 1 -}}
+{{- $plain := $stripped | replaceRE `<a class="?h-anchor"?[^>]*>#</a>` "" | plainify | htmlUnescape | replaceRE `\s+` " " | strings.TrimSpace -}}
+{{- $summary := "" -}}
+{{- with findRE `(?s)<p>.*?</p>` $stripped 1 -}}{{- $summary = index . 0 | plainify | htmlUnescape | replaceRE `\s+` " " | strings.TrimSpace -}}{{- end -}}
+{{- return (dict "html" ($stripped | safeHTML) "plain" $plain "summary" $summary "strippedHeading" (ne $stripped $c)) -}}

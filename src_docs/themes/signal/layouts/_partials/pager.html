@@ -1,0 +1,17 @@
+{{ $page := . }}
+{{ with site.GetPage (site.Params.docsSection | default "/doc") }}
+  {{ $order := partialCached "doc-order.html" . "doc-order" }}
+  {{ $prev := false }}{{ $next := false }}
+  {{ range $i, $p := $order }}
+    {{ if eq $p $page }}
+      {{ if gt $i 0 }}{{ $prev = index $order (sub $i 1) }}{{ end }}
+      {{ if lt (add $i 1) (len $order) }}{{ $next = index $order (add $i 1) }}{{ end }}
+    {{ end }}
+  {{ end }}
+  {{ if or $prev $next }}
+  <nav class="pager" aria-label="Previous and next page">
+    {{ with $prev }}<a href="{{ .RelPermalink }}" rel="prev"><span class="p-label">Previous</span><span class="p-title">← {{ .LinkTitle }}</span></a>{{ end }}
+    {{ with $next }}<a class="next" href="{{ .RelPermalink }}" rel="next"><span class="p-label">Next</span><span class="p-title">{{ .LinkTitle }} →</span></a>{{ end }}
+  </nav>
+  {{ end }}
+{{ end }}

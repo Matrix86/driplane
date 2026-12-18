@@ -1,0 +1,34 @@
+{{ $c := partial "content.html" . }}
+<div class="docs">
+  <aside class="sidebar" id="sidebar">{{ partial "sidebar.html" . }}</aside>
+  <main class="doc" id="content">
+    <nav aria-label="Breadcrumb">
+      <ol class="crumbs">
+        {{ range .Ancestors.Reverse }}{{ if not .IsHome }}<li><a href="{{ .RelPermalink }}">{{ .LinkTitle }}</a></li>{{ end }}{{ end }}
+        <li aria-current="page">{{ .LinkTitle }}</li>
+      </ol>
+    </nav>
+    <div class="doc-head">
+      <h1>{{ .Title }}</h1>
+      {{ if and .IsPage .Parent }}{{ with .Parent }}{{ if not .IsHome }}<span class="badge">{{ .LinkTitle }}</span>{{ end }}{{ end }}{{ end }}
+    </div>
+    {{ with .Params.description }}{{ if not $.IsSection }}<p class="lead">{{ . }}</p>{{ end }}{{ end }}
+    <div class="prose">{{ $c.html }}</div>
+    {{ if .IsSection }}
+      {{ $kids := partial "children.html" . }}
+      {{ if $kids }}
+      <div class="cards">
+        {{ range $kids }}
+          {{ $kc := partial "content.html" . }}
+          <a class="card" href="{{ .RelPermalink }}">
+            <span class="c-title">{{ .LinkTitle }}</span>
+            <span class="c-desc">{{ with .Params.description }}{{ . }}{{ else }}{{ with $kc.summary }}{{ . | truncate 110 }}{{ else }}{{ with .Pages }}{{ len . }} pages{{ end }}{{ end }}{{ end }}</span>
+          </a>
+        {{ end }}
+      </div>
+      {{ end }}
+    {{ end }}
+    {{ partial "pager.html" . }}
+  </main>
+  <aside class="toc" aria-label="On this page">{{ partial "toc.html" . }}</aside>
+</div>

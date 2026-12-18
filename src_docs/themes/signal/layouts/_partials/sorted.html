@@ -1,0 +1,9 @@
+{{- /* Pages ordered by weight (unset = last), then by title. Context: a page collection. */ -}}
+{{- $items := slice -}}
+{{- range . -}}
+  {{- $w := .Weight | default 9999 -}}
+  {{- $items = $items | append (dict "k" (printf "%05d-%s" $w (lower .LinkTitle)) "p" .) -}}
+{{- end -}}
+{{- $out := slice -}}
+{{- range sort $items "k" -}}{{- $out = $out | append .p -}}{{- end -}}
+{{- return $out -}}

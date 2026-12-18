@@ -1,0 +1,5 @@
+{{- /* Regular pages and subsections of a section, sorted. Context: a section page. */ -}}
+{{- $all := slice -}}
+{{- range .RegularPages -}}{{- $all = $all | append . -}}{{- end -}}
+{{- range .Sections -}}{{- $all = $all | append . -}}{{- end -}}
+{{- return (partial "sorted.html" $all) -}}
