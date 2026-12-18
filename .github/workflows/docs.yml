@@ -20,10 +20,16 @@ jobs:
           submodules: true  # Fetch Hugo themes (true OR recursive)
           fetch-depth: 0    # Fetch all history for .GitInfo and .Lastmod
 
+      # Hugo no longer embeds LibSass: SCSS is compiled with the external
+      # Dart Sass binary, which must be in $PATH
+      - name: Install Dart Sass
+        run: sudo snap install dart-sass
+
       - name: Setup Hugo
         uses: peaceiris/actions-hugo@v3
         with:
-          hugo-version: 'latest'
+          # pinned to avoid breaking changes from new Hugo releases
+          hugo-version: '0.172.3'
           extended: true
 
       - name: Build
