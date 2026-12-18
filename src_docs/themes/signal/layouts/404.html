@@ -1,0 +1,11 @@
+{{ define "main" }}
+<main id="content" class="notfound">
+  <svg class="big-drop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5C9 7 6 10.2 6 14a6 6 0 0 0 12 0c0-3.8-3-7-6-11.5z"></path></svg>
+  <h1>This page dripped away</h1>
+  <p>The page you are looking for does not exist or has moved.</p>
+  <div class="actions" style="display: flex; gap: 12px; flex-wrap: wrap; justify-content: center">
+    <a class="btn btn-primary" href="{{ site.Home.RelPermalink }}">Home</a>
+    {{ with site.GetPage "/doc" }}<a class="btn btn-ghost" href="{{ .RelPermalink }}">Documentation</a>{{ end }}
+  </div>
+</main>
+{{ end }}

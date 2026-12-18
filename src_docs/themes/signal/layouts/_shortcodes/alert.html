@@ -1,0 +1,5 @@
+{{- $type := "info" -}}
+{{- if .IsNamedParams -}}{{- $type = .Get "theme" | default "info" -}}{{- else -}}{{- $type = .Get 0 | default "info" -}}{{- end -}}
+<div class="notice notice--{{ $type }}" role="note">
+  <div class="notice-body">{{ $.Page.RenderString (dict "display" "block") (trim $.Inner "\n ") }}</div>
+</div>

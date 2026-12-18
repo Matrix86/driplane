@@ -1,0 +1,6 @@
+{{- $out := slice -}}
+{{- range . -}}
+  {{- if .ID -}}{{- $out = $out | append (dict "id" .ID "level" .Level "title" .Title) -}}{{- end -}}
+  {{- with .Headings -}}{{- $out = $out | append (partial "flatten-headings.html" .) -}}{{- end -}}
+{{- end -}}
+{{- return $out -}}

@@ -1,0 +1,10 @@
+{{- $idx := slice -}}
+{{- $root := site.GetPage (site.Params.docsSection | default "/doc") -}}
+{{- range site.Pages -}}
+  {{- if and (not .IsHome) (or (eq . $root) (.IsDescendant $root)) -}}
+    {{- $sec := "" -}}
+    {{- with .Parent -}}{{- if not .IsHome -}}{{- $sec = .LinkTitle -}}{{- end -}}{{- end -}}
+    {{- $idx = $idx | append (dict "t" .Title "u" .RelPermalink "s" $sec "c" ((partial "content.html" .).plain | truncate 3000 "")) -}}
+  {{- end -}}
+{{- end -}}
+{{- $idx | jsonify -}}

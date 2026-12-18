@@ -1,0 +1,10 @@
+{{- /* Every documentation page in sidebar order, flattened. Context: a section page. */ -}}
+{{- $out := slice . -}}
+{{- range partial "children.html" . -}}
+  {{- if .IsSection -}}
+    {{- $out = $out | append (partial "doc-order.html" .) -}}
+  {{- else -}}
+    {{- $out = $out | append . -}}
+  {{- end -}}
+{{- end -}}
+{{- return $out -}}

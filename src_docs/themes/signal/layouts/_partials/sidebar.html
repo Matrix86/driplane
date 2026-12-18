@@ -1,0 +1,39 @@
+{{ $page := . }}
+{{ $root := site.GetPage (site.Params.docsSection | default "/doc") }}
+{{ with $root }}
+<nav aria-label="Documentation">
+  <div class="nav-group">
+    <ul><li><a class="nav-link" href="{{ .RelPermalink }}"{{ if eq $page . }} aria-current="page"{{ end }}>Introduction</a></li></ul>
+  </div>
+  {{ range partial "children.html" . }}
+    {{ if and .IsSection (gt (len .Pages) 0) }}
+      {{ $open := or (eq $page .) ($page.IsDescendant .) }}
+      <details class="nav-group"{{ if or $open (not (.Params.collapsible)) }} open{{ end }}>
+        <summary>{{ .Title }}<svg class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg></summary>
+        <ul>
+          <li><a class="nav-link" href="{{ .RelPermalink }}"{{ if eq $page . }} aria-current="page"{{ end }}>Overview</a></li>
+          {{ range partial "children.html" . }}
+            {{ if .IsSection }}
+              <li>
+                <details class="nav-sub"{{ if or (eq $page .) ($page.IsDescendant .) }} open{{ end }}>
+                  <summary>{{ .Title }}</summary>
+                  <ul>
+                    <li><a class="nav-link" href="{{ .RelPermalink }}"{{ if eq $page . }} aria-current="page"{{ end }}>Overview</a></li>
+                    {{ range partial "children.html" . }}
+                    <li><a class="nav-link" href="{{ .RelPermalink }}"{{ if eq $page . }} aria-current="page"{{ end }}>{{ .LinkTitle }}</a></li>
+                    {{ end }}
+                  </ul>
+                </details>
+              </li>
+            {{ else }}
+              <li><a class="nav-link" href="{{ .RelPermalink }}"{{ if eq $page . }} aria-current="page"{{ end }}>{{ .LinkTitle }}</a></li>
+            {{ end }}
+          {{ end }}
+        </ul>
+      </details>
+    {{ else }}
+      <div class="nav-group"><ul><li><a class="nav-link" href="{{ .RelPermalink }}"{{ if eq $page . }} aria-current="page"{{ end }}>{{ .LinkTitle }}</a></li></ul></div>
+    {{ end }}
+  {{ end }}
+</nav>
+{{ end }}

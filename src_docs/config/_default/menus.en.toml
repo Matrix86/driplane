@@ -1,5 +1,24 @@
 [[main]]
-identifier = "doc"
 name = "Docs"
-url = "doc"
+pageRef = "/doc"
 weight = 1
+
+[[main]]
+name = "Rules"
+pageRef = "/doc/rules"
+weight = 2
+
+[[main]]
+name = "Feeders"
+pageRef = "/doc/feeders"
+weight = 3
+
+[[main]]
+name = "Filters"
+pageRef = "/doc/filters"
+weight = 4
+
+[[main]]
+name = "JS plugins"
+pageRef = "/doc/filters/js"
+weight = 5
