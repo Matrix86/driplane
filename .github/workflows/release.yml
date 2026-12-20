@@ -6,12 +6,31 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag to release (e.g. v1.27.0). If missing, it is created on the selected branch HEAD'
-        required: true
+        description: 'Tag to release (e.g. v1.27.0). Leave empty to compute it from the commits since the last release'
+        required: false
         type: string
+      bump:
+        description: 'How to bump the version when no tag is given (auto = from commit messages)'
+        required: false
+        type: choice
+        default: auto
+        options:
+          - auto
+          - patch
+          - minor
+          - major
+      dry_run:
+        description: 'Dry run: only show the version and the release notes, do not tag or publish'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -24,59 +43,139 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Prepare tag
-        if: github.event_name == 'workflow_dispatch'
+      - name: Determine version
+        id: version
         env:
-          TAG: ${{ inputs.tag }}
+          EVENT: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_BUMP: ${{ inputs.bump || 'auto' }}
         run: |
+          set -euo pipefail
+
+          # Latest stable (no pre-release suffix) tag reachable from the given commit.
+          last_stable() {
+            git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude 'v*-*' "$1" 2>/dev/null || true
+          }
+
+          EXISTS=false
+          REASON=""
+          if [[ "$EVENT" == "push" ]]; then
+            TAG="$GITHUB_REF_NAME"
+            EXISTS=true
+            REASON="tag pushed"
+          elif [[ -n "$INPUT_TAG" ]]; then
+            TAG="$INPUT_TAG"
+            REASON="tag given manually"
+            if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+              EXISTS=true
+            fi
+          fi
+
+          if [[ "$EXISTS" == "true" ]]; then
+            git checkout -q "$TAG"
+            PREV=$(last_stable "$TAG^")
+          else
+            PREV=$(last_stable HEAD)
+          fi
+          RANGE="${PREV:+$PREV..}HEAD"
+
+          if [[ -z "${TAG:-}" ]]; then
+            if [[ -z "$(git rev-list "$RANGE")" ]]; then
+              echo "::error::No commits since $PREV, nothing to release"
+              exit 1
+            fi
+
+            BUMP="$INPUT_BUMP"
+            if [[ "$BUMP" == "auto" ]]; then
+              # Commits with these prefixes never trigger a release on their own
+              NO_RELEASE='^(docs|doc|test|tests|chore|ci|style|refactor|build|src_docs)(\([^)]*\))?:'
+              subjects=$(git log --format=%s "$RANGE" | grep -viE "$NO_RELEASE" || true)
+              bodies=$(git log --format=%B "$RANGE")
+              if [[ -z "$subjects" ]]; then
+                echo "::error::Since $PREV there are only docs/test/chore/ci/... commits, nothing to release. Pick a bump manually to force a release."
+                exit 1
+              fi
+              if grep -qE '^[A-Za-z]+(\([^)]*\))?!:' <<<"$subjects" || grep -q 'BREAKING CHANGE' <<<"$bodies"; then
+                BUMP=major
+              elif grep -qiE '^(feat|feature|new)\b' <<<"$subjects"; then
+                BUMP=minor
+              else
+                BUMP=patch
+              fi
+              REASON="auto ($BUMP) from commit messages"
+            else
+              REASON="$BUMP bump requested"
+            fi
+
+            IFS=. read -r MAJOR MINOR PATCH <<<"${PREV:-v0.0.0}"
+            MAJOR=${MAJOR#v}
+            case "$BUMP" in
+              major) MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0 ;;
+              minor) MINOR=$((MINOR + 1)); PATCH=0 ;;
+              patch) PATCH=$((PATCH + 1)) ;;
+            esac
+            TAG="v$MAJOR.$MINOR.$PATCH"
+
+            if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+              echo "::error::Computed tag $TAG already exists (on another branch?). Pass the tag manually."
+              exit 1
+            fi
+          fi
+
           if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$ ]]; then
             echo "::error::Invalid tag '$TAG', expected something like v1.27.0"
             exit 1
           fi
-          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
-            echo "Tag $TAG already exists, releasing it"
-            git checkout -q "$TAG"
-          else
-            echo "Tag $TAG not found, creating it on $(git rev-parse --short HEAD)"
-            git tag "$TAG"
-            git push origin "refs/tags/$TAG"
-          fi
+
+          echo "Previous release: ${PREV:-<none>}"
+          echo "New release:      $TAG ($REASON)"
+          echo "Commit:           $(git rev-parse --short HEAD)"
+
+          {
+            echo "tag=$TAG"
+            echo "previous=$PREV"
+            echo "exists=$EXISTS"
+            echo "reason=$REASON"
+            echo "sha=$(git rev-parse HEAD)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Create Changelog
+        uses: jimschubert/beast-changelog-action@v1
+        with:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CONFIG_LOCATION: .github/changelog.json
+          FROM: ${{ steps.version.outputs.previous }}
+          # Use the commit SHA: the tag may not exist on GitHub yet (auto version / dry run)
+          TO: ${{ steps.version.outputs.sha }}
+          OUTPUT: .github/CHANGELOG.md
+
+      - name: Show release summary
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          PREV: ${{ steps.version.outputs.previous }}
+          REASON: ${{ steps.version.outputs.reason }}
+          DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+        run: |
+          # The template prints the "TO" ref as version: replace it with the tag
+          sed -i "1s/^## Release Note .*/## Release Note $TAG/" .github/CHANGELOG.md
+          cat .github/CHANGELOG.md
+          {
+            if [[ "$DRY_RUN" == "true" ]]; then
+              echo "# Dry run: nothing was tagged or published"
+            fi
+            echo "| | |"
+            echo "|---|---|"
+            echo "| **Version** | \`$TAG\` |"
+            echo "| **Previous** | \`${PREV:-none}\` |"
+            echo "| **Reason** | $REASON |"
+            echo
+            cat .github/CHANGELOG.md
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-
-      - name: Find Last Tag
-        id: last
-        uses: jimschubert/query-tag-action@v2
-        with:
-          include: 'v*'
-          exclude: '*-rc*'
-          commit-ish: 'HEAD~'
-          skip-unshallow: 'true'
-
-      - name: Find Current Tag
-        id: current
-        uses: jimschubert/query-tag-action@v2
-        with:
-          include: 'v*'
-          exclude: '*-rc*'
-          commit-ish: '@'
-          skip-unshallow: 'true'
-
-      - name: Create Changelog
-        id: changelog
-        uses: jimschubert/beast-changelog-action@v1
-        with:
-          GITHUB_TOKEN: ${{secrets.GITHUB_TOKEN}}
-          CONFIG_LOCATION: .github/changelog.json
-          FROM: ${{steps.last.outputs.tag}}
-          TO: ${{steps.current.outputs.tag}}
-          OUTPUT: .github/CHANGELOG.md
-
-      - name: View Changelog
-        run: cat .github/CHANGELOG.md
 
       - name: Validates GO releaser config
         uses: goreleaser/goreleaser-action@v6
@@ -85,10 +184,19 @@ jobs:
           version: latest
           args: check
 
+      - name: Create and push tag
+        if: ${{ !inputs.dry_run && steps.version.outputs.exists != 'true' }}
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          echo "Creating tag $TAG on $(git rev-parse --short HEAD)"
+          git tag "$TAG"
+          git push origin "refs/tags/$TAG"
+
       - name: Create release on GitHub
+        if: ${{ !inputs.dry_run }}
         uses: goreleaser/goreleaser-action@v6
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           args: release --clean --parallelism 2 --release-notes .github/CHANGELOG.md
-
