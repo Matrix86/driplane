@@ -180,6 +180,10 @@ func TestFileMultipleLines(t *testing.T) {
 		t.Fatalf("cannot create temp file: %s", err)
 	}
 	tmpName := tmpFile.Name()
+	// Write the lines before the tail starts: appending right after Start can
+	// race with hpcloud/tail setting up its inotify watch, and the write is
+	// then never noticed (flaky under -race / load).
+	tmpFile.WriteString("line1\nline2\nline3\n")
 	tmpFile.Close()
 	defer os.Remove(tmpName)
 
@@ -192,11 +196,6 @@ func TestFileMultipleLines(t *testing.T) {
 
 	f.Start()
 	defer f.Stop()
-
-	// Write 3 lines
-	fp, _ := os.OpenFile(tmpName, os.O_APPEND|os.O_WRONLY, 0644)
-	fp.WriteString("line1\nline2\nline3\n")
-	fp.Close()
 
 	lines := make([]string, 0, 3)
 	for i := 0; i < 3; i++ {

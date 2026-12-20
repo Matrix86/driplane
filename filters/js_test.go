@@ -1,11 +1,14 @@
 package filters
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Matrix86/driplane/data"
+	"github.com/asaskevich/EventBus"
 )
 
 func TestNewJsFilterMissingPath(t *testing.T) {
@@ -268,5 +271,73 @@ func TestJsOnEvent(t *testing.T) {
 func TestJsFilterRegistered(t *testing.T) {
 	if _, ok := filterFactories["jsfilter"]; !ok {
 		t.Errorf("js filter should be registered as 'jsfilter'")
+	}
+}
+
+func xtNewJs(t *testing.T, src string) *Js {
+	t.Helper()
+	jsFile := filepath.Join(t.TempDir(), "f.js")
+	if err := os.WriteFile(jsFile, []byte(src), 0644); err != nil {
+		t.Fatal(err)
+	}
+	filter, err := NewJsFilter(map[string]string{"path": jsFile})
+	if err != nil {
+		t.Fatalf("constructor returned error: %s", err)
+	}
+	return filter.(*Js)
+}
+
+func TestJsDoFilterThrows(t *testing.T) {
+	f := xtNewJs(t, `function DoFilter(text, extra, params) { throw new Error("kaboom"); }`)
+	ok, err := f.DoFilter(data.NewMessage("x"))
+	if ok || err == nil || !strings.Contains(err.Error(), "kaboom") {
+		t.Fatalf("expected JS error, got (%v,%v)", ok, err)
+	}
+}
+
+func TestJsDoFilterFilteredAsString(t *testing.T) {
+	f := xtNewJs(t, `function DoFilter(text, extra, params) {
+		if (text == "yes") { return {"filtered": "true", "data": "upper:" + text.toUpperCase()}; }
+		return {"filtered": "nope"};
+	}`)
+	msg := data.NewMessage("yes")
+	ok, err := f.DoFilter(msg)
+	if !ok || err != nil {
+		t.Fatalf("DoFilter: %v %v", ok, err)
+	}
+	if msg.GetMessage() != "upper:YES" || msg.GetExtra()["fulltext"] != "yes" {
+		t.Fatalf("unexpected message: %v %v", msg.GetMessage(), msg.GetExtra())
+	}
+	if ok, _ := f.DoFilter(data.NewMessage("no")); ok {
+		t.Fatalf(`"filtered":"nope" must not trigger`)
+	}
+}
+
+func TestJsDoFilterArrayDataPropagatesClones(t *testing.T) {
+	f := xtNewJs(t, `function DoFilter(text, extra, params) {
+		return {"filtered": true, "data": [{"main": "a", "k": "1"}, {"main": "b", "k": "2"}]};
+	}`)
+	fb := NewFakeBus()
+	f.setBus(EventBus.Bus(fb))
+
+	msg := data.NewMessage("orig")
+	ok, err := f.DoFilter(msg)
+	if err != nil {
+		t.Fatalf("DoFilter returned error: %s", err)
+	}
+	if ok {
+		t.Errorf("original message must not be forwarded when data is an array")
+	}
+	if msg.GetMessage() != "orig" {
+		t.Errorf("original message altered: %v", msg.GetMessage())
+	}
+	if len(fb.Collected) != 2 {
+		t.Fatalf("expected 2 propagated clones, got %d", len(fb.Collected))
+	}
+	for i, want := range []string{"a", "b"} {
+		c := fb.Collected[i]
+		if c.GetMessage() != want || c.GetExtra()["k"] != fmt.Sprint(i+1) || c.GetExtra()["fulltext"] != "orig" {
+			t.Errorf("clone %d: %v %v", i, c.GetMessage(), c.GetExtra())
+		}
 	}
 }

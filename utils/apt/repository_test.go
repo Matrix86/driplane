@@ -1,8 +1,12 @@
 package apt
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
+	"encoding/base64"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -524,5 +528,242 @@ func TestRepository_NewRepositoryWithUserAgent(t *testing.T) {
 
 	if gotUA != "TestAgent/1.0" {
 		t.Errorf("wrong user agent: expected=TestAgent/1.0 had=%s", gotUA)
+	}
+}
+
+// xtBz2Packages is `printf 'Package: xt.bz2pkg\nVersion: 2.0\nArchitecture: amd64\n' | bzip2 -9 | base64`.
+const xtBz2Packages = "QlpoOTFBWSZTWZKIjwAAAAjfgAAQQAFVECAAQQA+695QIABIzRoeRB5R6j1NPKeoUAAAAAnkYyBhGK8eJdtIlGjIFpnv1QFe2D4u6t8ZRnUkj4u5IpwoSElER4AA"
+
+type xtAptRoute struct {
+	status int
+	body   []byte
+}
+
+// xtAptServer serves fixed routes; HEAD gets only the status, unknown paths 404.
+func xtAptServer(t *testing.T, routes map[string]xtAptRoute) *httptest.Server {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rt, ok := routes[r.URL.Path]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.WriteHeader(rt.status)
+		if r.Method != http.MethodHead {
+			w.Write(rt.body)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func xtGzip(t *testing.T, s string) []byte {
+	var b bytes.Buffer
+	zw := gzip.NewWriter(&b)
+	zw.Write([]byte(s))
+	zw.Close()
+	return b.Bytes()
+}
+
+func xtBz2(t *testing.T) []byte {
+	b, err := base64.StdEncoding.DecodeString(xtBz2Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestRepository_FlatCompressedIndexes(t *testing.T) {
+	cases := []struct {
+		name, path string
+		body       []byte
+		want       int
+		wantType   string
+	}{
+		{"gz", "/Packages.gz", xtGzip(t, packageFile), 3, "gz"},
+		{"bz2", "/Packages.bz2", xtBz2(t), 1, "bz2"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := xtAptServer(t, map[string]xtAptRoute{tc.path: {200, tc.body}})
+			repo, err := NewRepository(context.Background(), srv.URL, "stable", "")
+			if err != nil {
+				t.Fatalf("NewRepository: %s", err)
+			}
+			if !repo.IsFlat() || repo.GetIndexURL() != srv.URL+tc.path {
+				t.Fatalf("flat=%v index=%s", repo.IsFlat(), repo.GetIndexURL())
+			}
+			// SetArchitecture is a no-op on flat repos.
+			if err := repo.SetArchitecture("whatever"); err != nil {
+				t.Fatalf("SetArchitecture on flat repo: %s", err)
+			}
+			pkgs, err := repo.GetPackages()
+			if err != nil {
+				t.Fatalf("GetPackages: %s", err)
+			}
+			if len(pkgs) != tc.want || repo.GetIndex().Type != tc.wantType {
+				t.Fatalf("got %d packages type %q", len(pkgs), repo.GetIndex().Type)
+			}
+			if tc.name == "bz2" && (pkgs[0].Package != "xt.bz2pkg" || pkgs[0].Version != "2.0") {
+				t.Fatalf("unexpected package: %+v", pkgs[0])
+			}
+			// findRelease refuses flat repositories.
+			if err := repo.findRelease(); err == nil {
+				t.Fatalf("findRelease on flat repo should fail")
+			}
+		})
+	}
+}
+
+func TestRepository_FlatIndexErrors(t *testing.T) {
+	// HEAD succeeds but GET fails.
+	srv := xtAptServer(t, map[string]xtAptRoute{"/Packages": {200, nil}})
+	repo, _ := NewRepository(context.Background(), srv.URL, "", "")
+	srv.Close()
+	if _, err := repo.GetPackages(); err == nil || !strings.Contains(err.Error(), "can't download index file") {
+		t.Fatalf("expected download error, got %v", err)
+	}
+
+	// Invalid gzip.
+	srv = xtAptServer(t, map[string]xtAptRoute{"/Packages.gz": {200, []byte("not gzip")}})
+	repo, _ = NewRepository(context.Background(), srv.URL, "", "")
+	if err := repo.ReloadPackages(); err == nil || !strings.Contains(err.Error(), "can't parse the index") {
+		t.Fatalf("expected parse error, got %v", err)
+	}
+	if repo.GetIndex() != nil {
+		t.Fatalf("index must stay nil on parse error")
+	}
+}
+
+func TestRepository_ReleaseErrors(t *testing.T) {
+	// Server unreachable: every HEAD fails.
+	srv := xtAptServer(t, nil)
+	url := srv.URL
+	srv.Close()
+	if _, err := NewRepository(context.Background(), url, "stable", ""); err == nil || !strings.Contains(err.Error(), "cannot get") {
+		t.Fatalf("expected connection error, got %v", err)
+	}
+
+	// Release missing.
+	srv = xtAptServer(t, nil)
+	if _, err := NewRepository(context.Background(), srv.URL, "stable", ""); err == nil || !strings.Contains(err.Error(), "release file not found") {
+		t.Fatalf("expected release not found, got %v", err)
+	}
+
+	// HEAD 200 but GET answers with a different status: download error.
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/dists/stable/Release" && r.Method == http.MethodHead {
+			return
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+	if _, err := NewRepository(context.Background(), srv.URL, "stable", ""); err == nil || !strings.Contains(err.Error(), "cannot download") {
+		t.Fatalf("expected download error, got %v", err)
+	}
+
+	// Malformed Release.
+	srv2 := xtAptServer(t, map[string]xtAptRoute{"/dists/stable/Release": {200, []byte(" continuation without field\n")}})
+	if _, err := NewRepository(context.Background(), srv2.URL, "stable", ""); err == nil || !strings.Contains(err.Error(), "cannot parse") {
+		t.Fatalf("expected parse error, got %v", err)
+	}
+}
+
+func TestRepository_FindIndexPreconditions(t *testing.T) {
+	notFlat := false
+	r := &Repository{isFlat: &notFlat, context: context.Background()}
+	if err := r.findIndex(); err == nil || err.Error() != "release file not parsed" {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := r.GetPackages(); err == nil || !strings.Contains(err.Error(), "retrieving index") {
+		t.Fatalf("GetPackages: got %v", err)
+	}
+	if err := r.SetArchitecture("amd64"); err == nil {
+		t.Fatalf("SetArchitecture without release should fail")
+	}
+	r.releaseFile = &Release{Architectures: []string{"amd64"}}
+	if err := r.findIndex(); err == nil || err.Error() != "need to set the architecture" {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func xtReleaseFor(paths ...string) []byte {
+	var b strings.Builder
+	b.WriteString("Suite: stable\nArchitectures: amd64 arm64\nComponents: main\nMD5Sum:\n")
+	for _, p := range paths {
+		fmt.Fprintf(&b, " 00000000000000000000000000000000 1 %s\n", p)
+	}
+	return []byte(b.String())
+}
+
+func TestRepository_DistIndexes(t *testing.T) {
+	cases := []struct {
+		name    string
+		routes  map[string]xtAptRoute
+		release []string
+		want    int
+		wantErr string
+		wantURL string
+	}{
+		{
+			name:    "gz",
+			release: []string{"main/binary-amd64/Packages.gz"},
+			routes:  map[string]xtAptRoute{"/dists/stable/main/binary-amd64/Packages.gz": {200, xtGzip(t, packageFile)}},
+			want:    3, wantURL: "/dists/stable/main/binary-amd64/Packages.gz",
+		},
+		{
+			name:    "bz2",
+			release: []string{"main/binary-amd64/Packages.bz2"},
+			routes:  map[string]xtAptRoute{"/dists/stable/main/binary-amd64/Packages.bz2": {200, xtBz2(t)}},
+			want:    1, wantURL: "/dists/stable/main/binary-amd64/Packages.bz2",
+		},
+		{
+			name:    "bad gz",
+			release: []string{"main/binary-amd64/Packages.gz"},
+			routes:  map[string]xtAptRoute{"/dists/stable/main/binary-amd64/Packages.gz": {200, []byte("garbage")}},
+			wantErr: "can't parse the index",
+		},
+		{
+			name:    "listed but not downloadable",
+			release: []string{"main/binary-amd64/Packages", "main/binary-arm64/Packages"},
+			routes:  map[string]xtAptRoute{"/dists/stable/main/binary-arm64/Packages": {200, []byte(packageFile)}},
+			wantErr: "can't find package indexes",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.routes["/dists/stable/Release"] = xtAptRoute{200, xtReleaseFor(tc.release...)}
+			srv := xtAptServer(t, tc.routes)
+			repo, err := NewRepository(context.Background(), srv.URL, "stable", "xt-agent")
+			if err != nil {
+				t.Fatalf("NewRepository: %s", err)
+			}
+			if err := repo.SetArchitecture("amd64"); err != nil {
+				t.Fatalf("SetArchitecture: %s", err)
+			}
+			pkgs, err := repo.GetPackages()
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("expected %q, got %v", tc.wantErr, err)
+				}
+				return
+			}
+			if err != nil || len(pkgs) != tc.want || repo.GetIndexURL() != srv.URL+tc.wantURL {
+				t.Fatalf("got %d pkgs, err %v, url %s", len(pkgs), err, repo.GetIndexURL())
+			}
+			// Switching architecture resets the parsed index.
+			if err := repo.SetArchitecture("arm64"); err != nil || repo.GetIndex() != nil {
+				t.Fatalf("SetArchitecture(arm64): err=%v index=%v", err, repo.GetIndex())
+			}
+		})
+	}
+}
+
+func TestRepository_RequestBuildErrors(t *testing.T) {
+	r := &Repository{context: context.Background()}
+	if err := r.getFileTo("http://bad host/\x7f", io.Discard); err == nil {
+		t.Errorf("getFileTo should fail on an invalid URL")
+	}
+	if code, err := r.headRequest("http://bad host/\x7f"); err == nil || code != -1 {
+		t.Errorf("headRequest should fail on an invalid URL, got (%d,%v)", code, err)
 	}
 }

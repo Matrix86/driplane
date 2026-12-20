@@ -3,9 +3,11 @@ package feeders
 import (
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/Matrix86/cloudwatcher"
 	"github.com/Matrix86/driplane/data"
 	"github.com/asaskevich/EventBus"
 )
@@ -291,5 +293,140 @@ func TestFolderOnEvent(t *testing.T) {
 func TestFolderFeederRegistered(t *testing.T) {
 	if _, ok := feederFactories["folderfeeder"]; !ok {
 		t.Errorf("folder feeder should be registered as 'folderfeeder'")
+	}
+}
+
+// ---------- fake watcher driven tests ----------
+
+// xtFakeWatcher is an in-memory cloudwatcher.Watcher used to drive the
+// Folder event loop deterministically.
+type xtFakeWatcher struct {
+	events chan cloudwatcher.Event
+	errors chan error
+	closed chan struct{}
+}
+
+func xtNewFakeWatcher() *xtFakeWatcher {
+	return &xtFakeWatcher{
+		events: make(chan cloudwatcher.Event, 10),
+		errors: make(chan error, 10),
+		closed: make(chan struct{}, 1),
+	}
+}
+
+func (w *xtFakeWatcher) Start() error                       { return nil }
+func (w *xtFakeWatcher) SetConfig(map[string]string) error  { return nil }
+func (w *xtFakeWatcher) Close()                             { w.closed <- struct{}{} }
+func (w *xtFakeWatcher) GetEvents() chan cloudwatcher.Event { return w.events }
+func (w *xtFakeWatcher) GetErrors() chan error              { return w.errors }
+
+func xtFolderWithFake(t *testing.T, service string, watcherConfig map[string]string) (*Folder, *xtFakeWatcher, chan *data.Message) {
+	t.Helper()
+	f, received, err := newTestFolder(map[string]string{"folder.name": t.TempDir(), "folder.type": "local"})
+	if err != nil {
+		t.Fatalf("setup failed: %s", err)
+	}
+	fw := xtNewFakeWatcher()
+	f.watcher = fw
+	f.serviceName = service
+	for k, v := range watcherConfig {
+		f.watcherConfig[k] = v
+	}
+	return f, fw, received
+}
+
+func xtFolderRecv(t *testing.T, ch chan *data.Message) *data.Message {
+	t.Helper()
+	select {
+	case m := <-ch:
+		return m
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for folder message")
+	}
+	return nil
+}
+
+func TestNewFolderFeederSetConfigError(t *testing.T) {
+	// The git watcher requires folder.repo_url: SetConfig must fail.
+	_, err := NewFolderFeeder(map[string]string{"folder.name": "/", "folder.type": "git", "folder.monitor_type": "repo"})
+	if err == nil || !strings.Contains(err.Error(), "folder feeder") {
+		t.Fatalf("expected SetConfig error, got %v", err)
+	}
+}
+
+func TestFolderEventLoopGitRepo(t *testing.T) {
+	f, fw, received := xtFolderWithFake(t, "git", map[string]string{"monitor_type": "repo"})
+	f.Start()
+
+	fw.events <- cloudwatcher.Event{Key: "commit", Type: cloudwatcher.FileCreated, Object: &cloudwatcher.GitObject{
+		Commits: []*cloudwatcher.GitCommit{
+			{Hash: "h1", Message: "first", Branch: "main"},
+			{Hash: "h2", Message: "second", Branch: "main"},
+		},
+	}}
+	for _, want := range []string{"first", "second"} {
+		m := xtFolderRecv(t, received)
+		if m.GetMessage() != want {
+			t.Errorf("expected commit message %q, got %v", want, m.GetMessage())
+		}
+		x := m.GetExtra()
+		if x["git_event_type"] != "commit" {
+			t.Errorf("git_event_type: %v", x["git_event_type"])
+		}
+		if _, ok := x["git_commits"]; !ok {
+			t.Errorf("expected flattened git_commits extra, got %v", x)
+		}
+	}
+
+	// Errors are only logged: the loop keeps running and handles later events.
+	fw.errors <- fmt.Errorf("transient")
+	fw.events <- cloudwatcher.Event{Key: "tag", Object: &cloudwatcher.GitObject{Commits: []*cloudwatcher.GitCommit{{Message: "v1.0"}}}}
+	if m := xtFolderRecv(t, received); m.GetMessage() != "v1.0" || m.GetExtra()["git_event_type"] != "tag" {
+		t.Errorf("tag event: %v %v", m.GetMessage(), m.GetExtra())
+	}
+
+	f.Stop()
+	select {
+	case <-fw.closed:
+	default:
+		t.Errorf("Stop must close the watcher")
+	}
+	if f.IsRunning() {
+		t.Errorf("feeder should be stopped")
+	}
+}
+
+func TestFolderEventLoopGitFile(t *testing.T) {
+	f, fw, received := xtFolderWithFake(t, "git", map[string]string{"monitor_type": "file"})
+	f.Start()
+	defer f.Stop()
+
+	fw.events <- cloudwatcher.Event{Key: "src/main.go", Type: cloudwatcher.FileChanged, Object: &cloudwatcher.GitObject{Key: "src/main.go", Hash: "abc", Size: 12}}
+	m := xtFolderRecv(t, received)
+	x := m.GetExtra()
+	if m.GetMessage() != "src/main.go" {
+		t.Errorf("main: %v", m.GetMessage())
+	}
+	if x["op"] != "FileChanged" || x["folder_event"] != "FileChanged" || x["git_event_type"] != "file" || x["folder_service"] != "git" {
+		t.Errorf("unexpected extras: %v", x)
+	}
+	if x["git_hash"] != "abc" || x["git_size"] != "12" {
+		t.Errorf("flattened object extras missing: %v", x)
+	}
+}
+
+func TestFolderEventLoopNonGit(t *testing.T) {
+	f, fw, received := xtFolderWithFake(t, "local", nil)
+	f.Start()
+	defer f.Stop()
+
+	fw.events <- cloudwatcher.Event{Key: "/tmp/a.txt", Type: cloudwatcher.FileDeleted, Object: &cloudwatcher.GitObject{Key: "/tmp/a.txt", Hash: "zz"}}
+	m := xtFolderRecv(t, received)
+	x := m.GetExtra()
+	if m.GetMessage() != "/tmp/a.txt" || x["folder_event"] != "FileDeleted" || x["folder_service"] != "local" || x["hash"] != "zz" {
+		t.Errorf("unexpected message: %v %v", m.GetMessage(), x)
+	}
+	if _, ok := x["git_event_type"]; ok {
+		t.Errorf("non-git events must not carry git_event_type")
 	}
 }

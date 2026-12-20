@@ -126,3 +126,54 @@ func TestHTML_DoFilter(t *testing.T) {
 		t.Errorf("cannot cast to proper Filter...")
 	}
 }
+
+const xtHTMLDoc = `<html><body><ul><li class="it">one <b>1</b></li><li class="it"></li><li class="it">two</li></ul></body></html>`
+
+func TestHTML_DoFilterTextFromBytesExtra(t *testing.T) {
+	filter, err := NewHTMLFilter(map[string]string{"selector": "li.it", "get": "text", "target": "body"})
+	if err != nil {
+		t.Fatalf("constructor returned '%s'", err)
+	}
+	fb := NewFakeBus()
+	filter.setBus(EventBus.Bus(fb))
+
+	m := data.NewMessageWithExtra("main", map[string]interface{}{"body": []byte(xtHTMLDoc)})
+	ok, err := filter.(*HTML).DoFilter(m)
+	if ok || err != nil {
+		t.Fatalf("DoFilter should return (false,nil), got (%v,%v)", ok, err)
+	}
+	// The empty <li> produces no message.
+	if len(fb.Collected) != 2 {
+		t.Fatalf("expected 2 propagated messages, got %d", len(fb.Collected))
+	}
+	if fb.Collected[0].GetMessage() != "one 1" || fb.Collected[1].GetMessage() != "two" {
+		t.Errorf("unexpected texts: %v / %v", fb.Collected[0].GetMessage(), fb.Collected[1].GetMessage())
+	}
+	if fb.Collected[0].GetExtra()["fulltext"] != xtHTMLDoc {
+		t.Errorf("fulltext should hold the source document")
+	}
+	if m.GetMessage() != "main" {
+		t.Errorf("original message altered")
+	}
+}
+
+func TestHTML_DoFilterInnerHTML(t *testing.T) {
+	filter, _ := NewHTMLFilter(map[string]string{"selector": "li.it"})
+	fb := NewFakeBus()
+	filter.setBus(EventBus.Bus(fb))
+	if _, err := filter.(*HTML).DoFilter(data.NewMessage(xtHTMLDoc)); err != nil {
+		t.Fatalf("DoFilter returned '%s'", err)
+	}
+	if len(fb.Collected) != 2 || fb.Collected[0].GetMessage() != "one <b>1</b>" {
+		t.Fatalf("unexpected inner HTML: %d %v", len(fb.Collected), fb.Collected)
+	}
+}
+
+func TestHTML_DoFilterUnsupportedType(t *testing.T) {
+	filter, _ := NewHTMLFilter(map[string]string{"selector": "li"})
+	ok, err := filter.(*HTML).DoFilter(data.NewMessage(42))
+	if ok || err == nil {
+		t.Fatalf("expected error for non-string data, got (%v,%v)", ok, err)
+	}
+	filter.(*HTML).OnEvent(&data.Event{})
+}

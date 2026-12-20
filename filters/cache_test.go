@@ -1,9 +1,12 @@
 package filters
 
 import (
-	"github.com/Matrix86/driplane/data"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/Matrix86/driplane/data"
 )
 
 func TestNewCacheFilter(t *testing.T) {
@@ -224,4 +227,75 @@ func TestCacheDoFilterFirstRun(t *testing.T) {
 	} else {
 		t.Errorf("cannot cast to proper Filter...")
 	}
+}
+
+func TestNewCacheFilterInvalidDurations(t *testing.T) {
+	if _, err := NewCacheFilter(map[string]string{"sync_time": "soon"}); err == nil {
+		t.Errorf("expected error for invalid sync_time")
+	}
+	if _, err := NewCacheFilter(map[string]string{"ttl": "forever"}); err == nil {
+		t.Errorf("expected error for invalid ttl")
+	}
+}
+
+func TestNewCacheFilterOptions(t *testing.T) {
+	filter, err := NewCacheFilter(map[string]string{"sync_time": "90s", "refresh_on_get": "false", "ignore_first_run": "true"})
+	if err != nil {
+		t.Fatalf("constructor returned '%s'", err)
+	}
+	f := filter.(*Cache)
+	defer f.OnEvent(&data.Event{Type: "shutdown"})
+	if f.syncTime != 90*time.Second || f.refreshOnGet || !f.ignoreFirstRun {
+		t.Fatalf("options not applied: sync=%s refresh=%v ignore=%v", f.syncTime, f.refreshOnGet, f.ignoreFirstRun)
+	}
+
+	// ignore_first_run: a first-run message seen for the first time passes.
+	m := data.NewMessage("hello")
+	m.SetFirstRun()
+	if ok, err := f.DoFilter(m); !ok || err != nil {
+		t.Fatalf("first-run message with ignore_first_run should pass, got (%v,%v)", ok, err)
+	}
+	// Seen again: dropped (and, with refresh_on_get=false, not refreshed).
+	if ok, _ := f.DoFilter(data.NewMessage("hello")); ok {
+		t.Fatalf("cached message should be dropped")
+	}
+}
+
+func TestNewCacheFilterPersistence(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := NewCacheFilter(map[string]string{"file": filepath.Join(dir, "missing", "cache.dat")}); err == nil {
+		t.Errorf("expected error when the cache file cannot be created")
+	}
+
+	file := filepath.Join(dir, "cache.dat")
+	filter, err := NewCacheFilter(map[string]string{"file": file})
+	if err != nil {
+		t.Fatalf("constructor returned '%s'", err)
+	}
+	f := filter.(*Cache)
+	if f.persistentFile != file {
+		t.Errorf("persistentFile: %q", f.persistentFile)
+	}
+	if _, err := os.Stat(file); err != nil {
+		t.Errorf("cache file should have been created: %s", err)
+	}
+	f.OnEvent(&data.Event{Type: "shutdown"})
+}
+
+func TestCacheOnEventShutdownClosesCache(t *testing.T) {
+	filter, _ := NewCacheFilter(map[string]string{})
+	f := filter.(*Cache)
+	f.OnEvent(&data.Event{Type: "other"})
+	if err := f.cache.SetPersistence(filepath.Join(t.TempDir(), "a.dat")); err != nil {
+		t.Fatalf("cache must still be open after a non-shutdown event: %s", err)
+	}
+
+	filter, _ = NewCacheFilter(map[string]string{})
+	f = filter.(*Cache)
+	f.OnEvent(&data.Event{Type: "shutdown"})
+	if err := f.cache.SetPersistence(filepath.Join(t.TempDir(), "b.dat")); err == nil {
+		t.Fatalf("cache should be closed after shutdown")
+	}
+	// A second shutdown is harmless.
+	f.OnEvent(&data.Event{Type: "shutdown"})
 }
