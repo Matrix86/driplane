@@ -12,6 +12,9 @@
        request this document makes. -->
   <meta name="referrer" content="no-referrer">
   <title>driplane</title>
+  <!-- inline icon: no request to /favicon.ico, which sits outside the UI's
+       path when it is served under a prefix -->
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234fd1c5' stroke-width='2.2'%3E%3Cpath d='M12 3c3 4.5 6 7.6 6 11a6 6 0 0 1-12 0c0-3.4 3-6.5 6-11z'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="vendor/codemirror.css">
   <link rel="stylesheet" href="vendor/show-hint.css">
   <link rel="stylesheet" href="style.css">
@@ -51,10 +54,12 @@
       </div>
 
       <div class="stats">
-        <div class="stat"><div class="stat-label">Rules</div><div class="stat-value" id="st-rules">-</div></div>
-        <div class="stat"><div class="stat-label">Feeders running</div><div class="stat-value" id="st-feeders">-</div></div>
-        <div class="stat"><div class="stat-label">Messages in · since load</div><div class="stat-value" id="st-in">-</div></div>
-        <div class="stat"><div class="stat-label">Filter errors · since load</div><div class="stat-value" id="st-errors">-</div></div>
+        <div class="stat"><div class="stat-label">Rules</div><div class="stat-value" id="st-rules">-</div><div class="stat-sub" id="st-rules-sub"></div></div>
+        <div class="stat"><div class="stat-label">Feeders running</div><div class="stat-value" id="st-feeders">-</div><div class="stat-sub" id="st-feeders-sub"></div></div>
+        <div class="stat"><div class="stat-label">Messages in · since load</div><div class="stat-value" id="st-in">-</div>
+          <div class="stat-foot"><span class="stat-sub" id="st-in-rate" title="Average over the last minute"></span><svg id="st-in-spark" class="spark" viewBox="0 0 120 28" preserveAspectRatio="none" aria-hidden="true"></svg></div></div>
+        <div class="stat errs"><div class="stat-label">Filter errors · since load</div><div class="stat-value" id="st-errors">-</div>
+          <div class="stat-foot"><span class="stat-sub" id="st-err-rate" title="Average over the last minute"></span><svg id="st-err-spark" class="spark" viewBox="0 0 120 28" preserveAspectRatio="none" aria-hidden="true"></svg></div></div>
       </div>
 
       <div class="card">
@@ -73,6 +78,7 @@
                 <th scope="col">File</th>
                 <th scope="col">State</th>
                 <th scope="col">Last event</th>
+                <th scope="col">Activity · 30 s</th>
                 <th scope="col" class="num">Messages</th>
                 <th scope="col" class="num">Errors</th>
               </tr>

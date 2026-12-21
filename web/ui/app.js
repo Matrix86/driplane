@@ -72,6 +72,7 @@
   function relTime(ms) {
     if (!ms) { return 'never'; }
     var s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+    if (s < 2) { return 'just now'; }
     if (s < 60) { return s + ' s ago'; }
     if (s < 3600) { return Math.floor(s / 60) + ' min ago'; }
     if (s < 86400) { return Math.floor(s / 3600) + ' h ago'; }
@@ -95,6 +96,113 @@
 
   function replaceChildren(node, children) {
     node.replaceChildren.apply(node, children);
+  }
+
+  // syncChildren puts nodes in parent in order, moving only what is out of
+  // place, so a focused row is not detached by a refresh.
+  function syncChildren(parent, nodes) {
+    nodes.forEach(function (n, i) {
+      if (parent.children[i] !== n) { parent.insertBefore(n, parent.children[i] || null); }
+    });
+    while (parent.children.length > nodes.length) { parent.lastElementChild.remove(); }
+  }
+
+  // ---------------------------------------------------------- live values
+
+  var reducedMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+
+  function motion() { return !reducedMotion.matches && !document.hidden; }
+
+  // flash restarts a one-shot CSS animation class on node.
+  function flash(node, cls) {
+    if (!motion()) { return; }
+    node.classList.remove(cls);
+    void node.offsetWidth;
+    node.classList.add(cls);
+  }
+
+  // setNum shows value in node. A change after the first one counts up to
+  // the new value and, when it grew, flashes the node.
+  function setNum(node, value, format) {
+    format = format || fmtNum;
+    value = value || 0;
+    var had = node.dataset.num !== undefined;
+    var prev = had ? Number(node.dataset.num) : value;
+    var prevFormat = node._format;
+    node.dataset.num = String(value);
+    node._format = format;
+    if (node._tween) { cancelAnimationFrame(node._tween); node._tween = null; }
+    if (!had || prev === value || !motion() || prevFormat !== format) {
+      node.textContent = format(value);
+      return;
+    }
+    if (value > prev) { flash(node, 'bump'); }
+    var start = performance.now();
+    function step(now) {
+      var p = Math.min(1, (now - start) / 500);
+      var eased = 1 - Math.pow(1 - p, 3);
+      node.textContent = format(Math.round(prev + (value - prev) * eased));
+      node._tween = p < 1 ? requestAnimationFrame(step) : null;
+    }
+    node._tween = requestAnimationFrame(step);
+  }
+
+  // setText replaces the text of node and flashes it when it changed.
+  function setText(node, text) {
+    if (node.textContent === text) { return; }
+    var had = node.textContent !== '' && node.textContent !== '-';
+    node.textContent = text;
+    if (had) { flash(node, 'bump'); }
+  }
+
+  // setRel shows a relative time ("12 s ago") that the 1s ticker keeps
+  // current; a newer timestamp flashes the node.
+  function setRel(node, ms, prefix) {
+    var prev = Number(node.dataset.ts || 0);
+    node.dataset.ts = String(ms || 0);
+    node.dataset.prefix = prefix || '';
+    node.textContent = (prefix || '') + relTime(ms);
+    if (prev && ms > prev) { flash(node, 'fresh'); }
+  }
+
+  function tickTimes() {
+    document.querySelectorAll('[data-ts]').forEach(function (n) {
+      if (n.offsetParent === null) { return; }
+      n.textContent = n.dataset.prefix + relTime(Number(n.dataset.ts));
+    });
+  }
+
+  var SVG_NS = 'http://www.w3.org/2000/svg';
+  function svgEl(tag, attrs) {
+    var node = document.createElementNS(SVG_NS, tag);
+    Object.keys(attrs || {}).forEach(function (k) { node.setAttribute(k, attrs[k]); });
+    return node;
+  }
+
+  // sparkline draws values as an area chart in a 120x28 viewBox.
+  function sparkline(svg, values) {
+    var w = 120, h = 28;
+    var max = Math.max.apply(null, values.concat([1]));
+    var step = values.length > 1 ? w / (values.length - 1) : w;
+    var pts = values.map(function (v, i) {
+      return (i * step).toFixed(1) + ',' + (h - 2 - (v / max) * (h - 4)).toFixed(1);
+    });
+    if (pts.length < 2) { replaceChildren(svg, []); return; }
+    replaceChildren(svg, [
+      svgEl('path', { class: 'area', d: 'M0,' + h + ' L' + pts.join(' L') + ' L' + w + ',' + h + ' Z' }),
+      svgEl('polyline', { class: 'line', points: pts.join(' ') })
+    ]);
+  }
+
+  // activityBars draws one bar per sample in a 60x18 viewBox.
+  function activityBars(svg, values) {
+    var w = 60, h = 18, n = values.length;
+    var max = Math.max.apply(null, values.concat([1]));
+    var bw = w / Math.max(n, 1);
+    replaceChildren(svg, values.map(function (v, i) {
+      var bh = v ? Math.max(2, (v / max) * h) : 1;
+      return svgEl('rect', { x: (i * bw + 0.5).toFixed(1), y: (h - bh).toFixed(1), width: Math.max(bw - 1, 0.5).toFixed(1), height: bh.toFixed(1), class: v ? 'on' : 'off' });
+    }));
   }
 
   var toastTimer = null;
@@ -141,8 +249,10 @@
   function route() {
     var r = parseHash();
     if (views.indexOf(r.view) < 0) { r.view = 'overview'; }
-    state.view = r.view;
+    var changed = state.view !== r.view;
     views.forEach(function (v) { $('view-' + v).hidden = v !== r.view; });
+    state.view = r.view;
+    if (changed) { flash($('view-' + r.view), 'view-enter'); }
     document.querySelectorAll('.tabs a').forEach(function (a) {
       if (a.dataset.view === r.view) { a.setAttribute('aria-current', 'page'); } else { a.removeAttribute('aria-current'); }
     });
@@ -202,19 +312,97 @@
 
   var statusFailures = 0;
 
+  // History of message counters, one sample per poll, for the rates and
+  // sparklines. Counters restart at zero on reload: negative steps count
+  // as zero.
+  var HISTORY = 60;
+  var samples = { t: [], msgs: [], errs: [], rules: {} };
+
+  function recordHistory(status) {
+    var now = Date.now();
+    var last = samples.t[samples.t.length - 1];
+    if (last && now - last > 10000) {
+      // the tab was hidden and polling stopped: the gap is not a rate
+      samples = { t: [], msgs: [], errs: [], rules: {} };
+    }
+    var totalIn = 0, totalErr = 0, seen = {};
+    (status.rules || []).forEach(function (r) {
+      var s = ruleSummary(r);
+      var key = ruleKey(r);
+      if (r.has_feeder) { totalIn += s.messages; }
+      totalErr += s.errors;
+      seen[key] = true;
+      var h = samples.rules[key] || (samples.rules[key] = []);
+      h.push(s.messages);
+      if (h.length > HISTORY + 1) { h.shift(); }
+    });
+    Object.keys(samples.rules).forEach(function (k) { if (!seen[k]) { delete samples.rules[k]; } });
+    samples.t.push(now);
+    samples.msgs.push(totalIn);
+    samples.errs.push(totalErr);
+    if (samples.t.length > HISTORY + 1) { samples.t.shift(); samples.msgs.shift(); samples.errs.shift(); }
+  }
+
+  function deltas(series) {
+    var out = [];
+    for (var i = 1; i < series.length; i++) { out.push(Math.max(0, series[i] - series[i - 1])); }
+    return out;
+  }
+
+  // bucket sums every n values: a feeder slower than the poll otherwise
+  // draws a 0/1 zig-zag.
+  function bucket(values, n) {
+    var out = [];
+    for (var i = values.length % n; i < values.length; i += n) {
+      out.push(values.slice(i, i + n).reduce(function (a, b) { return a + b; }, 0));
+    }
+    return out;
+  }
+
+  // perMinute is the rate of series over the sampled window.
+  function perMinute(series) {
+    var n = samples.t.length;
+    if (n < 2) { return 0; }
+    var secs = (samples.t[n - 1] - samples.t[0]) / 1000;
+    var sum = deltas(series).reduce(function (a, b) { return a + b; }, 0);
+    return secs > 0 ? (sum / secs) * 60 : 0;
+  }
+
+  function fmtRate(v) {
+    if (!v) { return '0/min'; }
+    if (v < 10) { return v.toFixed(1) + '/min'; }
+    return fmtNum(Math.round(v)) + '/min';
+  }
+
+  // Polling is fast while the page is visible and stops while it is not.
+  var POLL_MS = 1000;
+  var pollTimer = null;
+
+  function schedulePoll() {
+    clearTimeout(pollTimer);
+    if (document.hidden) { return; }
+    pollTimer = setTimeout(function () { refreshStatus().then(schedulePoll); }, POLL_MS);
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) { refreshStatus().then(schedulePoll); }
+    else { clearTimeout(pollTimer); }
+  });
+
   function refreshStatus() {
-    return api('GET', '/api/status').then(function (status) {
+    return api('GET', 'api/status').then(function (status) {
       statusFailures = 0;
       state.status = status;
+      recordHistory(status);
       renderHeader();
       if (state.view === 'overview') { renderOverview(); }
       if (state.view === 'pipelines') { renderPipelines(); }
       updateLogRuleOptions();
     }).catch(function () {
       statusFailures += 1;
-      // Two misses in a row (6s): show "unreachable" instead of freezing on
+      // A few misses in a row: show "unreachable" instead of freezing on
       // the last good snapshot, which would look like an idle daemon.
-      if (statusFailures >= 2) {
+      if (statusFailures >= 3) {
         var pill = $('state');
         pill.className = 'pill unreachable';
         pill.querySelector('.label').textContent = 'unreachable';
@@ -257,13 +445,71 @@
     }).catch(function (err) { toast(err.message, true); });
   }
 
-  $('btn-reload').onclick = function () { action('/api/reload', 'Reload'); };
+  $('btn-reload').onclick = function () { action('api/reload', 'Reload'); };
   $('btn-pause').onclick = function () {
-    if (state.status && state.status.paused) { action('/api/start', 'Resume'); }
-    else { action('/api/stop', 'Pause'); }
+    if (state.status && state.status.paused) { action('api/start', 'Resume'); }
+    else { action('api/stop', 'Pause'); }
   };
 
   // ------------------------------------------------------------ overview
+
+  function renderOverviewSub() {
+    var st = state.status;
+    if (!st) { return; }
+    var sub = [];
+    if (st.loaded_at) { sub.push('Rules loaded ' + relTime(Date.parse(st.loaded_at))); }
+    if (st.started_at) { sub.push('up ' + duration(Date.now() - Date.parse(st.started_at))); }
+    $('ov-sub').textContent = sub.join(' \u00b7 ');
+  }
+
+  // Overview rows are kept by rule and updated in place, so counters can
+  // animate and a focused link survives the poll.
+  var ovRows = {};
+
+  function overviewRow(r) {
+    var key = ruleKey(r);
+    var row = ovRows[key];
+    if (!row) {
+      var href = '#/pipelines/' + encodeURIComponent(basename(r.file)) + '/' + encodeURIComponent(r.name);
+      row = {
+        name: el('a', { href: href }),
+        feeder: el('td', { className: 'feeder' }),
+        file: el('td', { className: 'file' }),
+        state: el('td'),
+        last: el('td', { className: 'muted' }),
+        activity: svgEl('svg', { class: 'bars', viewBox: '0 0 60 18', preserveAspectRatio: 'none', 'aria-hidden': 'true' }),
+        msgs: el('td', { className: 'num' }),
+        errs: el('td', { className: 'num' })
+      };
+      row.tr = el('tr', { className: 'clickable' + (Object.keys(ovRows).length ? ' enter' : ''), onclick: function (e) { if (e.target.tagName !== 'A') { go(href); } } }, [
+        el('th', { scope: 'row' }, [row.name]),
+        row.feeder, row.file, row.state, row.last,
+        el('td', { className: 'activity' }, [row.activity]),
+        row.msgs, row.errs
+      ]);
+      ovRows[key] = row;
+    }
+    var s = ruleSummary(r);
+    var rs = ruleState(r);
+    row.name.textContent = (r.has_feeder ? '' : '@') + r.name;
+    row.feeder.textContent = s.feeder || 'called by other rules';
+    row.file.textContent = basename(r.file);
+    if (row.state.dataset.label !== rs.label) {
+      var changed = row.state.dataset.label !== undefined;
+      row.state.dataset.label = rs.label;
+      replaceChildren(row.state, [statusDot(rs.cls, rs.label)]);
+      if (changed) { flash(row.state, 'bump'); }
+    }
+    setRel(row.last, s.last);
+    var h = samples.rules[key] || [];
+    var d = deltas(h);
+    while (d.length < 30) { d.unshift(0); }
+    activityBars(row.activity, d.slice(-30));
+    setNum(row.msgs, s.messages);
+    setNum(row.errs, s.errors);
+    row.errs.className = 'num' + (s.errors ? ' bad' : '');
+    return row.tr;
+  }
 
   function renderOverview() {
     var st = state.status;
@@ -271,45 +517,36 @@
     var rules = st.rules || [];
     var feeders = rules.filter(function (r) { return r.has_feeder; });
     var running = feeders.filter(function (r) { return r.running; });
-    var totalIn = 0, totalErr = 0;
-    rules.forEach(function (r) {
-      var s = ruleSummary(r);
-      if (r.has_feeder) { totalIn += s.messages; }
-      totalErr += s.errors;
-    });
+    var totalIn = samples.msgs[samples.msgs.length - 1] || 0;
+    var totalErr = samples.errs[samples.errs.length - 1] || 0;
 
-    $('st-rules').textContent = fmtNum(rules.length);
-    $('st-feeders').textContent = running.length + ' / ' + feeders.length;
-    $('st-in').textContent = fmtNum(totalIn);
-    $('st-errors').textContent = fmtNum(totalErr);
-    $('st-errors').className = 'stat-value' + (totalErr ? ' bad' : '');
+    setNum($('st-rules'), rules.length);
+    setText($('st-feeders'), running.length + ' / ' + feeders.length);
+    setNum($('st-in'), totalIn);
+    setNum($('st-errors'), totalErr);
+    $('st-errors').classList.toggle('bad', totalErr > 0);
 
-    var sub = [];
-    if (st.loaded_at) { sub.push('Rules loaded ' + relTime(Date.parse(st.loaded_at))); }
-    if (st.started_at) { sub.push('up ' + duration(Date.now() - Date.parse(st.started_at))); }
-    $('ov-sub').textContent = sub.join(' · ');
+    var inSeries = deltas(samples.msgs), errSeries = deltas(samples.errs);
+    while (inSeries.length < HISTORY) { inSeries.unshift(0); errSeries.unshift(0); }
+    sparkline($('st-in-spark'), bucket(inSeries, 3));
+    sparkline($('st-err-spark'), bucket(errSeries, 3));
+    $('st-in-rate').textContent = fmtRate(perMinute(samples.msgs));
+    $('st-err-rate').textContent = fmtRate(perMinute(samples.errs));
+    $('st-feeders-sub').textContent = st.paused ? 'paused' : (feeders.length - running.length ? (feeders.length - running.length) + ' not running' : 'all running');
+    $('st-rules-sub').textContent = (rules.length - feeders.length) + ' callable';
+
+    renderOverviewSub();
 
     var q = $('ov-filter').value.trim().toLowerCase();
+    var live = {};
     var rows = rules.filter(function (r) {
+      live[ruleKey(r)] = true;
       if (!q) { return true; }
       var s = ruleSummary(r);
       return (r.name + ' ' + basename(r.file) + ' ' + (s.feeder || '')).toLowerCase().indexOf(q) >= 0;
-    }).map(function (r) {
-      var s = ruleSummary(r);
-      var rs = ruleState(r);
-      var href = '#/pipelines/' + encodeURIComponent(basename(r.file)) + '/' + encodeURIComponent(r.name);
-      var tr = el('tr', { className: 'clickable', onclick: function (e) { if (e.target.tagName !== 'A') { go(href); } } }, [
-        el('th', { scope: 'row' }, [el('a', { href: href, text: (r.has_feeder ? '' : '@') + r.name })]),
-        el('td', { className: 'feeder', text: s.feeder || 'called by other rules' }),
-        el('td', { className: 'file', text: basename(r.file) }),
-        el('td', {}, [statusDot(rs.cls, rs.label)]),
-        el('td', { className: 'muted', text: relTime(s.last) }),
-        el('td', { className: 'num', text: fmtNum(s.messages) }),
-        el('td', { className: 'num' + (s.errors ? ' bad' : ''), text: fmtNum(s.errors) })
-      ]);
-      return tr;
-    });
-    replaceChildren(document.querySelector('#ov-rules tbody'), rows);
+    }).map(overviewRow);
+    Object.keys(ovRows).forEach(function (k) { if (!live[k]) { delete ovRows[k]; } });
+    syncChildren(document.querySelector('#ov-rules tbody'), rows);
     $('ov-empty').hidden = rows.length > 0;
     $('ov-empty').textContent = rules.length ? 'No rules match the filter.' : 'No rules loaded.';
   }
@@ -400,7 +637,7 @@
 
   function loadTree() {
     (state.meta.kinds || []).forEach(function (kind) {
-      api('GET', '/api/files?kind=' + kind).then(function (files) {
+      api('GET', 'api/files?kind=' + kind).then(function (files) {
         var ul = document.querySelector('#tree section[data-kind="' + kind + '"] ul');
         if (!ul) { return; }
         var items = (files || []).map(function (f) {
@@ -430,7 +667,7 @@
       replaceChildren(slot, []);
       if (!commit || !name) { return; }
       if (ext && name.indexOf('.') < 0) { name += ext; }
-      api('POST', '/api/files/' + kind, { name: name, content: '' }).then(function () {
+      api('POST', 'api/files/' + kind, { name: name, content: '' }).then(function () {
         loadTree();
         go('#/editor/' + kind + '/' + encodeURIComponent(name));
       }).catch(function (err) { diagnostics(err.message, 'error'); });
@@ -459,7 +696,7 @@
 
   function remove(kind, name) {
     if (!window.confirm('Delete ' + name + '? This cannot be undone.')) { return; }
-    api('DELETE', '/api/files/' + kind + '/' + encodeURIComponent(name)).then(function () {
+    api('DELETE', 'api/files/' + kind + '/' + encodeURIComponent(name)).then(function () {
       if (state.kind === kind && state.name === name) {
         clearBuffer();
         history.replaceState(null, '', '#/editor');
@@ -484,7 +721,7 @@
     // Cancel a debounced validate for the file being left: it would read the
     // new file's content and paint a bogus result.
     clearTimeout(validateTimer);
-    api('GET', '/api/files/' + kind + '/' + encodeURIComponent(name)).then(function (file) {
+    api('GET', 'api/files/' + kind + '/' + encodeURIComponent(name)).then(function (file) {
       state.kind = kind;
       state.name = name;
       state.mtime = file.mtime;
@@ -517,7 +754,7 @@
 
   function save() {
     if (!state.name) { diagnostics('Open a file to save it.', 'error'); return Promise.reject(new Error('no file')); }
-    return api('PUT', '/api/files/' + state.kind + '/' + encodeURIComponent(state.name), {
+    return api('PUT', 'api/files/' + state.kind + '/' + encodeURIComponent(state.name), {
       content: editor.getValue(),
       mtime: state.mtime
     }).then(function (res) {
@@ -533,12 +770,12 @@
 
   $('btn-save').onclick = function () { save().catch(function () {}); };
   $('btn-save-reload').onclick = function () {
-    save().then(function () { return action('/api/reload', 'Reload'); }).catch(function () {});
+    save().then(function () { return action('api/reload', 'Reload'); }).catch(function () {});
   };
 
   function validate() {
     var name = state.name;
-    return api('POST', '/api/validate', { kind: 'rules', source: editor.getValue() }).then(function (res) {
+    return api('POST', 'api/validate', { kind: 'rules', source: editor.getValue() }).then(function (res) {
       if (state.kind !== 'rules' || state.name !== name) { return; }
       diagnostics(res.ok ? 'Syntax OK.' : res.error, res.ok ? 'ok' : 'error');
     }).catch(function (err) {
@@ -586,7 +823,7 @@
     $('run-status').textContent = 'Running...';
     $('run-status').className = 'run-status';
     $('run-output').textContent = '';
-    api('POST', '/api/test', { name: state.name, source: editor.getValue() }).then(function (res) {
+    api('POST', 'api/test', { name: state.name, source: editor.getValue() }).then(function (res) {
       $('run-status').textContent = res.ok ? 'The rule set compiles.' : 'Failed: ' + (res.error || 'unknown error');
       $('run-status').className = 'run-status ' + (res.ok ? 'ok' : 'error');
       // the subprocess writes a colored terminal log
@@ -635,6 +872,13 @@
 
   function renderPipelineList() {
     var rules = (state.status && state.status.rules) || [];
+    // rebuilt only when something it shows changed: keeps focus and hover
+    var sig = state.pl.file + '/' + state.pl.name + '|' + rules.map(function (r) {
+      return ruleKey(r) + ':' + ruleState(r).label;
+    }).join(',');
+    var list = $('pl-list');
+    if (list.dataset.sig === sig) { return; }
+    list.dataset.sig = sig;
     var byFile = {};
     var order = [];
     rules.forEach(function (r) {
@@ -707,6 +951,12 @@
     renderPipelineLog(rule);
   }
 
+  function fmtOut(v) { return fmtNum(v) + ' out'; }
+  function fmtPass(v) { return fmtNum(v) + ' pass'; }
+  function fmtDrop(v) { return fmtNum(v) + ' drop'; }
+  function fmtErr(v) { return fmtNum(v) + ' err'; }
+  function fmtPct(v) { return v + '%'; }
+
   // The flow is rebuilt only when the rule or its shape changes, otherwise
   // its nodes are updated in place so keyboard focus survives the 3s poll.
   function renderFlow(nodes, rebuild) {
@@ -715,7 +965,7 @@
       var children = [];
       nodes.forEach(function (n, i) {
         if (i > 0) {
-          children.push(el('div', { className: 'edge', 'aria-hidden': 'true' }, [el('div', { className: 'count' }), el('div', { className: 'arrow' })]));
+          children.push(el('div', { className: 'edge', 'aria-hidden': 'true' }, [el('div', { className: 'count' }), el('div', { className: 'arrow' }, [el('span', { className: 'packet' })])]));
         }
         children.push(el('button', { type: 'button', className: 'node', onclick: function () {
           state.pl.sel = i;
@@ -740,25 +990,38 @@
       b.querySelector('.kind').textContent = n.kind;
       b.querySelector('.kind').className = 'kind ' + n.kind;
       b.querySelector('.nname').textContent = shortName(n.name);
-      b.querySelector('.last').textContent = 'last ' + relTime(n.last);
+      setRel(b.querySelector('.last'), n.last, 'last ');
+      var prevIn = b.dataset.in === undefined ? null : Number(b.dataset.in);
+      b.dataset.in = String(n.in || 0);
+      if (prevIn !== null && (n.in || 0) > prevIn) {
+        flash(b, 'pulse');
+        // a packet travels along the edge that delivered the messages
+        if (i > 0) { flash(edges[i - 1].parentNode, 'flowing'); }
+      }
+      if (b.dataset.errors !== undefined && (n.errors || 0) > Number(b.dataset.errors)) { flash(b, 'pulse-bad'); }
+      b.dataset.errors = String(n.errors || 0);
       var pass = b.querySelector('.pass'), drop = b.querySelector('.drop');
       if (feeder) {
-        pass.textContent = fmtNum(n.in) + ' out';
+        setNum(pass, n.in, fmtOut);
         drop.textContent = '';
       } else {
-        pass.textContent = fmtNum(n.matched) + ' pass';
-        drop.textContent = n.errors ? fmtNum(n.errors) + ' err' : fmtNum(Math.max(0, n.in - n.matched)) + ' drop';
-        drop.className = 'drop' + (n.errors ? ' bad' : '');
+        setNum(pass, n.matched, fmtPass);
+        if (n.errors) { setNum(drop, n.errors, fmtErr); }
+        else { setNum(drop, Math.max(0, n.in - n.matched), fmtDrop); }
+        drop.classList.toggle('bad', !!n.errors);
       }
-      if (i > 0) { edges[i - 1].textContent = fmtNum(n.in); }
+      if (i > 0) { setNum(edges[i - 1], n.in); }
     });
   }
 
+  // The inspector is rebuilt when the selected node changes and updated in
+  // place on every poll.
   function renderInspector(rule, n) {
     var dl = $('pl-node-stats');
     if (!n) {
       $('pl-node-title').textContent = 'Node';
       $('pl-node-kind').textContent = '';
+      dl.dataset.key = '';
       replaceChildren(dl, []);
       return;
     }
@@ -766,29 +1029,35 @@
     $('pl-node-kind').textContent = n.kind;
     $('pl-node-kind').className = 'kind ' + n.kind;
 
-    function item(label, value, extra) {
-      return el('div', {}, [el('dt', { text: label }), el('dd', { text: value }), extra || null]);
+    var fields = n.kind === 'feeder'
+      ? [['in', 'Messages emitted'], ['last', 'Last emitted'], ['state', 'State'], ['node', 'Node']]
+      : [['in', 'Received'], ['matched', 'Passed'], ['dropped', 'Dropped'], ['errors', 'Errors'], ['rate', 'Pass rate'], ['last', 'Last received']];
+    var key = ruleKey(rule) + '#' + state.pl.sel + '#' + n.kind;
+    if (dl.dataset.key !== key) {
+      dl.dataset.key = key;
+      replaceChildren(dl, fields.map(function (f) {
+        return el('div', {}, [
+          el('dt', { text: f[1] }),
+          el('dd', { 'data-f': f[0] }),
+          f[0] === 'matched' ? el('div', { className: 'rate', 'aria-hidden': 'true' }, [el('span')]) : null
+        ]);
+      }));
     }
-    var items;
+    function dd(f) { return dl.querySelector('[data-f="' + f + '"]'); }
+    setNum(dd('in'), n.in);
+    setRel(dd('last'), n.last);
     if (n.kind === 'feeder') {
-      items = [
-        item('Messages emitted', fmtNum(n.in)),
-        item('Last emitted', relTime(n.last)),
-        item('State', ruleState(rule).label),
-        item('Node', n.name)
-      ];
-    } else {
-      var rate = n.in ? Math.round((n.matched / n.in) * 100) : 0;
-      items = [
-        item('Received', fmtNum(n.in)),
-        item('Passed', fmtNum(n.matched), el('div', { className: 'rate', 'aria-hidden': 'true' }, [el('span', { style: 'width:' + rate + '%' })])),
-        item('Dropped', fmtNum(Math.max(0, n.in - n.matched))),
-        item('Errors', fmtNum(n.errors)),
-        item('Pass rate', n.in ? rate + '%' : '-'),
-        item('Last received', relTime(n.last))
-      ];
+      dd('state').textContent = ruleState(rule).label;
+      dd('node').textContent = n.name;
+      return;
     }
-    replaceChildren(dl, items);
+    var rate = n.in ? Math.round((n.matched / n.in) * 100) : 0;
+    setNum(dd('matched'), n.matched);
+    setNum(dd('dropped'), Math.max(0, n.in - n.matched));
+    setNum(dd('errors'), n.errors);
+    dd('errors').classList.toggle('bad', !!n.errors);
+    if (n.in) { setNum(dd('rate'), rate, fmtPct); } else { delete dd('rate').dataset.num; dd('rate').textContent = '-'; }
+    dl.querySelector('.rate span').style.transform = 'scaleX(' + (rate / 100) + ')';
   }
 
   // extractRule returns the text of "name => ... ;" from a rule file,
@@ -817,7 +1086,7 @@
     if (state.pl.sourceKey === key) { return; }
     state.pl.sourceKey = key;
     var box = $('pl-source');
-    api('GET', '/api/files/rules/' + encodeURIComponent(basename(rule.file))).then(function (file) {
+    api('GET', 'api/files/rules/' + encodeURIComponent(basename(rule.file))).then(function (file) {
       if (state.pl.sourceKey !== key) { return; }
       var src = extractRule(file.content, rule.name);
       if (src === null) {
@@ -844,7 +1113,8 @@
     if (!lines.length) {
       replaceChildren(box, [el('p', { className: 'muted', text: 'No log lines for this rule yet. Filters log at debug level.' })]);
     } else {
-      replaceChildren(box, lines.map(logMiniLine));
+      var since = newSince(box, lines, ruleKey(rule));
+      replaceChildren(box, lines.map(function (l) { return logMiniLine(l, since); }));
       box.scrollTop = box.scrollHeight;
     }
     $('pl-logs-link').href = '#/logs';
@@ -886,8 +1156,19 @@
   // panels, the Logs view always shows the full text.
   var MINI_MAX = 220;
 
-  function logMiniLine(l) {
-    return el('div', { className: 'line' }, [
+  // newSince returns the last line sequence box showed before this render
+  // (lines after it are new and fade in), and records the current one.
+  // The first render of a box, or of another rule in it, animates nothing.
+  function newSince(box, lines, key) {
+    var since = box.dataset.seq === undefined || box.dataset.key !== (key || '') ? Infinity : Number(box.dataset.seq);
+    box.dataset.key = key || '';
+    if (lines.length) { box.dataset.seq = String(lines[lines.length - 1].seq); }
+    else if (box.dataset.seq === undefined) { box.dataset.seq = '0'; }
+    return since;
+  }
+
+  function logMiniLine(l, since) {
+    return el('div', { className: 'line' + (l.seq > since ? ' new' : '') }, [
       el('span', { className: 't', text: clock(l.time) }),
       el('span', { className: 'lv ' + levelClass(l.level), text: l.level }),
       ' ' + (l.message.length > MINI_MAX ? l.message.slice(0, MINI_MAX) + '\u2026' : l.message)
@@ -917,7 +1198,8 @@
       replaceChildren(box, [el('p', { className: 'muted', text: state.logsConnected ? 'Waiting for log lines...' : 'Connecting to the log stream...' })]);
       return;
     }
-    replaceChildren(box, lines.map(logMiniLine));
+    var since = newSince(box, lines);
+    replaceChildren(box, lines.map(function (l) { return logMiniLine(l, since); }));
     box.scrollTop = box.scrollHeight;
   }
 
@@ -973,8 +1255,9 @@
     renderLevelChips();
     var rows = filteredLogs();
     var shown = rows.slice(-1000);
+    var since = newSince($('lg-body'), shown);
     replaceChildren($('lg-body'), shown.map(function (l) {
-      return el('tr', { className: levelGroup(l.level) === 'err' ? 'row-err' : '' }, [
+      return el('tr', { className: (levelGroup(l.level) === 'err' ? 'row-err' : '') + (l.seq > since ? ' new' : '') }, [
         el('td', { className: 't', text: clock(l.time) }),
         el('td', { className: 'lv ' + levelClass(l.level), text: l.level }),
         el('td', { className: 'r', text: l.rule || '-' }),
@@ -1030,8 +1313,10 @@
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
   };
 
+  var logSeq = 0;
+
   function streamLogs() {
-    var source = new EventSource('/api/logs?token=' + encodeURIComponent(token));
+    var source = new EventSource('api/logs?token=' + encodeURIComponent(token));
     var first = true;
     source.onopen = function () { state.logsConnected = true; };
     source.onmessage = function (event) {
@@ -1047,6 +1332,7 @@
       line.level = String(line.level || '').toLowerCase();
       line.message = String(line.message || '').replace(LOG_PREFIX, '');
       line.rule = ruleOf(line.message);
+      line.seq = ++logSeq;
       state.logs.push(line);
       if (state.logs.length > MAX_LOGS) {
         var drop = state.logs.length - MAX_LOGS;
@@ -1065,7 +1351,7 @@
 
   // --------------------------------------------------------------- boot
 
-  api('GET', '/api/meta').then(function (meta) {
+  api('GET', 'api/meta').then(function (meta) {
     state.meta = meta;
     buildTreeSections(meta.kinds || []);
     buildReference();
@@ -1074,9 +1360,12 @@
 
   route();
   renderMiniLog();
-  refreshStatus();
-  setInterval(refreshStatus, 3000);
-  // relative times ("2 min ago") drift between polls otherwise
-  setInterval(function () { if (state.view === 'overview') { renderOverview(); } }, 30000);
+  refreshStatus().then(schedulePoll);
+  // relative times ("12 s ago") and the uptime move every second
+  setInterval(function () {
+    if (document.hidden) { return; }
+    tickTimes();
+    if (state.view === 'overview') { renderOverviewSub(); }
+  }, 1000);
   streamLogs();
 })();

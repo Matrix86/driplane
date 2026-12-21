@@ -48,6 +48,20 @@ JS plugins. Whoever reaches it can run code on the host.
   library, the same bytes for every install.
 - To expose it outside the machine, put it behind a reverse proxy handling TLS
   and, if needed, an additional authentication layer.
+- The page loads everything, API calls included, with paths relative to
+  its own address, so the proxy can publish it under a prefix such as
+  `https://host/driplane/`. The proxy must strip the prefix before passing
+  the request on, must not buffer `GET /api/logs` (a server-sent event stream),
+  and the page must be opened with the trailing slash: `/driplane/`, not
+  `/driplane`. Most proxies redirect to it. For nginx:
+
+  ```nginx
+  location /driplane/ {
+      proxy_pass http://127.0.0.1:8080/;   # trailing slash strips the prefix
+      proxy_buffering off;                 # keep the log stream live
+      proxy_read_timeout 1h;
+  }
+  ```
 - The web package's own code never reads or writes `config.yaml`: it does not
   parse feeder credentials out of it or serve them back. It does, however,
   hand the daemon's real config file path to the `/api/test` subprocess, so
@@ -83,13 +97,21 @@ running feeders, and the **Reload** and **Pause/Resume feeders** buttons.
   `[rule::filter]` prefix the filters log with) and by text or `/regex/`.
   The stream can be paused while reading, and the visible lines downloaded.
 
+The status is polled every second while the page is visible, and not at all
+while the tab is in the background. The Overview also shows, from those
+samples, the message and error rates over the last minute and each rule's
+activity over the last 30 seconds; this history lives in the page and starts
+over when it is reloaded. Counters that grow briefly light up, and in
+Pipelines a dot runs along an edge when messages cross it. All of this is
+off when the system asks for reduced motion.
+
 Counters restart from zero on every reload, because a reload builds a new set
 of rules.
 
 Reload, Pause and Resume only ask the daemon to act; they answer as soon as
 the request is accepted, before the rebuild has actually happened, so a `200`
 response means "requested", not "succeeded". Watch the state indicator (it
-polls every 3 seconds) to see whether a reload went through. If it did not —
+refreshes every second) to see whether a reload went through. If it did not —
 a rule with a syntax error, for instance — a banner shows the error, and the
 daemon does **not** keep running the previous rules: it stops collecting
 entirely and stays stopped until a valid reload arrives, because feeders are
