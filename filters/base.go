@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/Matrix86/driplane/data"
 	"github.com/Matrix86/driplane/plugins"
@@ -42,6 +43,9 @@ type Stats struct {
 	In      uint64 `json:"in"`
 	Matched uint64 `json:"matched"`
 	Errors  uint64 `json:"errors"`
+	// Last is when the filter last received a message, in Unix
+	// milliseconds; zero if it never did.
+	Last int64 `json:"last,omitempty"`
 }
 
 // Base is inherited from the feeders
@@ -56,6 +60,7 @@ type Base struct {
 	in      atomic.Uint64
 	matched atomic.Uint64
 	errors  atomic.Uint64
+	last    atomic.Int64
 }
 
 // Stats returns a snapshot of the filter counters
@@ -64,6 +69,7 @@ func (f *Base) Stats() Stats {
 		In:      f.in.Load(),
 		Matched: f.matched.Load(),
 		Errors:  f.errors.Load(),
+		Last:    f.last.Load(),
 	}
 }
 
@@ -111,6 +117,7 @@ func (f *Base) Log(format string, args ...interface{}) {
 // Pipe gets a Message from the previous Node and Propagate it to the next one if the Filter's callback will return true
 func (f *Base) Pipe(msg *data.Message) {
 	f.in.Add(1)
+	f.last.Store(time.Now().UnixMilli())
 	clone := msg.Clone()
 	log.Debug("[%s::%s] received: %#v", f.rule, f.name, clone)
 	b, err := f.cbFilter(clone)

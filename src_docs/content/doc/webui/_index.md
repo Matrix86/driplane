@@ -57,19 +57,53 @@ JS plugins. Whoever reaches it can run code on the host.
 
 ## What it does
 
-- **Editor** — rules, templates and JS plugins, with syntax highlighting for the
-  rule DSL, autocompletion of filter and feeder names, and syntax validation
-  while typing. Saving keeps the previous version in a `.bak` file next to it.
-- **Test** — runs the rule currently open through a dry-run of the driplane
-  binary in a temporary copy of the rules directory, so the running daemon is
-  never touched.
-- **Runtime** — the loaded rules with their message counters, the daemon state,
-  the live log, plus the Reload, Start and Stop buttons. These three requests
-  only ask the daemon to act; they answer as soon as the request is accepted,
-  before the rebuild has actually happened, so a `200` response means
-  "requested", not "succeeded". Watch the state indicator (it polls every 3
-  seconds) to see whether a reload actually went through. If it did not — a
-  rule with a syntax error, for instance — the daemon does **not** keep
-  running the previous rules: it stops collecting entirely and stays stopped
-  until a valid reload arrives, because feeders are always stopped before the
-  rebuild is attempted.
+The interface has four views, switched from the top bar. The bar also shows the
+daemon state (running, paused, reloading, error) with the number of rules and
+running feeders, and the **Reload** and **Pause/Resume feeders** buttons.
+
+- **Overview** — counters since the last load (rules, running feeders,
+  messages emitted by the feeders, filter errors), the table of loaded rules
+  with their feeder, file, state, last event and counters, and the latest log
+  lines at info level and above.
+- **Editor** — rules, templates and JS plugins, with syntax highlighting for
+  the rule DSL, autocompletion of filter and feeder names (`Ctrl+Space`), and
+  syntax validation while typing; a parse error highlights its line.
+  **Save** (`Ctrl+S`) keeps the previous version in a `.bak` file next to it;
+  **Save & reload** also asks the daemon to reload. **Dry run** compiles the
+  whole rule set, with the open buffer in place of the file on disk, through
+  the driplane binary in a temporary copy of the rules directory, so the
+  running daemon is never touched. The **Reference** tab lists every feeder
+  and filter and inserts one at the cursor.
+- **Pipelines** — one rule at a time, drawn as its chain of nodes, each with
+  the messages it emitted (feeder) or received, passed and dropped (filters),
+  and when it last saw one. Selecting a node shows its counters; below it are
+  the rule's source, read from the file on disk, and the log lines that rule
+  wrote. **Edit source** opens the file in the editor at that rule.
+- **Logs** — the live log, filterable by level, by rule (from the
+  `[rule::filter]` prefix the filters log with) and by text or `/regex/`.
+  The stream can be paused while reading, and the visible lines downloaded.
+
+Counters restart from zero on every reload, because a reload builds a new set
+of rules.
+
+Reload, Pause and Resume only ask the daemon to act; they answer as soon as
+the request is accepted, before the rebuild has actually happened, so a `200`
+response means "requested", not "succeeded". Watch the state indicator (it
+polls every 3 seconds) to see whether a reload went through. If it did not —
+a rule with a syntax error, for instance — a banner shows the error, and the
+daemon does **not** keep running the previous rules: it stops collecting
+entirely and stays stopped until a valid reload arrives, because feeders are
+always stopped before the rebuild is attempted.
+
+## API additions
+
+`GET /api/status` reports, besides `state`, `error` and `rules`:
+
+- `paused` — the feeders are held stopped by a Pause;
+- `started_at` — when the daemon started;
+- `loaded_at` — when the current rule set was built (absent until the first
+  successful build);
+- for each node, `last` — the Unix time in milliseconds of its latest message
+  (emitted by a feeder, received by a filter), absent if there was none.
+
+Each line of `GET /api/logs` carries a `time` field.

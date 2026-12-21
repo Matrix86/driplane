@@ -25,8 +25,18 @@ func waitState(t *testing.T, s *Supervisor, want string, timeout time.Duration) 
 
 func TestSupervisorStatusBeforeRun(t *testing.T) {
 	s := NewSupervisor(&Configuration{flat: map[string]string{"general.rules_path": t.TempDir()}})
-	if got := s.Status().State; got != "stopped" {
-		t.Errorf("expected state 'stopped', got %q", got)
+	st := s.Status()
+	if st.State != "stopped" {
+		t.Errorf("expected state 'stopped', got %q", st.State)
+	}
+	if st.StartedAt.IsZero() {
+		t.Error("expected started_at to be set at creation")
+	}
+	if st.LoadedAt != nil {
+		t.Errorf("expected no loaded_at before the first build, got %v", st.LoadedAt)
+	}
+	if st.Paused {
+		t.Error("expected paused to be false")
 	}
 }
 
@@ -45,6 +55,10 @@ func TestSupervisorRunsAndReloads(t *testing.T) {
 	if len(st.Rules) != 1 || st.Rules[0].Name != "First" {
 		t.Fatalf("expected rule 'First', got %+v", st.Rules)
 	}
+	if st.LoadedAt == nil {
+		t.Fatal("expected loaded_at once the rules are built")
+	}
+	firstLoad := *st.LoadedAt
 
 	// a broken rule must not kill the supervisor
 	if err := os.WriteFile(rulePath, []byte("this is broken ||| ;"), 0644); err != nil {
@@ -64,6 +78,9 @@ func TestSupervisorRunsAndReloads(t *testing.T) {
 	st = waitState(t, s, "running", 5*time.Second)
 	if len(st.Rules) != 1 || st.Rules[0].Name != "Second" {
 		t.Fatalf("expected rule 'Second' after reload, got %+v", st.Rules)
+	}
+	if st.LoadedAt == nil || st.LoadedAt.Before(firstLoad) {
+		t.Errorf("expected loaded_at to move forward on reload, got %v (first %v)", st.LoadedAt, firstLoad)
 	}
 
 	s.Stop()

@@ -246,4 +246,13 @@ func TestBaseStatsCounters(t *testing.T) {
 	if s.Errors != 1 {
 		t.Errorf("Errors: expected 1, got %d", s.Errors)
 	}
+	if s.Last == 0 {
+		t.Errorf("Last: expected the time of the last received message, got 0")
+	}
+}
+
+func TestBaseStatsLastZeroBeforeAnyMessage(t *testing.T) {
+	if got := (&Base{}).Stats().Last; got != 0 {
+		t.Errorf("Last: expected 0 before any message, got %d", got)
+	}
 }

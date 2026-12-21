@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/Matrix86/driplane/data"
 	"github.com/asaskevich/EventBus"
@@ -36,6 +37,9 @@ type Feeder interface {
 // Stats holds the per-feeder message counters
 type Stats struct {
 	Out uint64 `json:"out"`
+	// Last is when the feeder last emitted a message, in Unix milliseconds;
+	// zero if it never did.
+	Last int64 `json:"last,omitempty"`
 }
 
 // Base is inherited from the feeders
@@ -46,17 +50,19 @@ type Base struct {
 	isRunning atomic.Bool
 	bus       EventBus.Bus
 
-	out atomic.Uint64
+	out  atomic.Uint64
+	last atomic.Int64
 }
 
 // Stats returns a snapshot of the feeder counters
 func (f *Base) Stats() Stats {
-	return Stats{Out: f.out.Load()}
+	return Stats{Out: f.out.Load(), Last: f.last.Load()}
 }
 
 // Propagate sends the Message to the connected Filters
 func (f *Base) Propagate(data *data.Message) {
 	f.out.Add(1)
+	f.last.Store(time.Now().UnixMilli())
 	data.SetExtra("source_feeder", f.Name())
 	data.SetExtra("source_feeder_rule", f.Rule())
 	data.SetExtra("rule_name", f.Rule())

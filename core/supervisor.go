@@ -2,6 +2,7 @@ package core
 
 import (
 	"sync"
+	"time"
 
 	"github.com/evilsocket/islazy/log"
 )
@@ -33,9 +34,16 @@ func (s State) String() string {
 
 // Status is a snapshot of the Supervisor state, safe to serialize
 type Status struct {
-	State string     `json:"state"`
-	Error string     `json:"error,omitempty"`
-	Rules []RuleInfo `json:"rules"`
+	State string `json:"state"`
+	Error string `json:"error,omitempty"`
+	// Paused is true while the feeders are held stopped by PauseFeeders
+	Paused bool `json:"paused"`
+	// StartedAt is when the Supervisor was created (the daemon start)
+	StartedAt time.Time `json:"started_at"`
+	// LoadedAt is when the current rule set was last built successfully;
+	// nil until the first successful build
+	LoadedAt *time.Time `json:"loaded_at,omitempty"`
+	Rules    []RuleInfo `json:"rules"`
 }
 
 // Supervisor owns the Orchestrator lifecycle: build, start, reload, stop
@@ -48,6 +56,9 @@ type Supervisor struct {
 	lastErr error
 	paused  bool
 
+	startedAt time.Time
+	loadedAt  time.Time
+
 	reload   chan struct{}
 	quit     chan struct{}
 	quitOnce sync.Once
@@ -56,10 +67,11 @@ type Supervisor struct {
 // NewSupervisor creates a Supervisor for the given configuration
 func NewSupervisor(cfg *Configuration) *Supervisor {
 	return &Supervisor{
-		config: cfg,
-		state:  StateStopped,
-		reload: make(chan struct{}, 1),
-		quit:   make(chan struct{}),
+		config:    cfg,
+		state:     StateStopped,
+		startedAt: time.Now(),
+		reload:    make(chan struct{}, 1),
+		quit:      make(chan struct{}),
 	}
 }
 
@@ -73,7 +85,11 @@ func (s *Supervisor) Status() Status {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	st := Status{State: s.state.String(), Rules: []RuleInfo{}}
+	st := Status{State: s.state.String(), Paused: s.paused, StartedAt: s.startedAt, Rules: []RuleInfo{}}
+	if !s.loadedAt.IsZero() {
+		loaded := s.loadedAt
+		st.LoadedAt = &loaded
+	}
 	if s.lastErr != nil {
 		st.Error = s.lastErr.Error()
 	}
@@ -91,6 +107,9 @@ func (s *Supervisor) setState(state State, err error, orch *Orchestrator) {
 	s.state = state
 	s.lastErr = err
 	if orch != nil {
+		if orch != s.orch {
+			s.loadedAt = time.Now()
+		}
 		s.orch = orch
 	}
 }

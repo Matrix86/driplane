@@ -62,6 +62,9 @@ type NodeInfo struct {
 	In      uint64 `json:"in"`
 	Matched uint64 `json:"matched"`
 	Errors  uint64 `json:"errors"`
+	// Last is the Unix-millisecond time of the node's latest message (sent
+	// for a feeder, received for a filter); omitted if there was none.
+	Last int64 `json:"last,omitempty"`
 }
 
 // RuleInfo describes a compiled rule and its runtime state
@@ -132,6 +135,7 @@ func (o *Orchestrator) Rules() []RuleInfo {
 					Name: node.Name(),
 					Kind: "feeder",
 					In:   node.Stats().Out,
+					Last: node.Stats().Last,
 				})
 			case filters.Filter:
 				st := node.Stats()
@@ -141,6 +145,7 @@ func (o *Orchestrator) Rules() []RuleInfo {
 					In:      st.In,
 					Matched: st.Matched,
 					Errors:  st.Errors,
+					Last:    st.Last,
 				})
 			}
 		}

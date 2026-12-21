@@ -3,6 +3,7 @@ package feeders
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/Matrix86/driplane/data"
 	"github.com/asaskevich/EventBus"
@@ -246,5 +247,18 @@ func TestBaseStatsOutCounter(t *testing.T) {
 
 	if got := b.Stats().Out; got != 2 {
 		t.Errorf("Out: expected 2, got %d", got)
+	}
+}
+
+func TestBaseStatsLast(t *testing.T) {
+	b := &Base{}
+	b.setBus(EventBus.New())
+	if got := b.Stats().Last; got != 0 {
+		t.Fatalf("Last: expected 0 before any message, got %d", got)
+	}
+	before := time.Now().UnixMilli()
+	b.Propagate(data.NewMessage("one"))
+	if got := b.Stats().Last; got < before {
+		t.Errorf("Last: expected >= %d, got %d", before, got)
 	}
 }

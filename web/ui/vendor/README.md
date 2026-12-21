@@ -12,7 +12,6 @@ byte-for-byte the same minified CodeMirror 5.65.16 build, just fetched from a di
 |---|---|
 | `codemirror.js` | `lib/codemirror.min.js` |
 | `codemirror.css` | `lib/codemirror.min.css` |
-| `material-darker.css` | `theme/material-darker.min.css` |
 | `javascript.js` | `mode/javascript/javascript.min.js` |
 | `show-hint.js` | `addon/hint/show-hint.min.js` |
 | `show-hint.css` | `addon/hint/show-hint.min.css` |

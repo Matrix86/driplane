@@ -21,6 +21,21 @@ func TestLogRingKeepsLastLines(t *testing.T) {
 	}
 }
 
+func TestLogRingStampsTime(t *testing.T) {
+	r := NewLogRing(2)
+	r.Append(LogLine{Level: "info", Message: "no time"})
+	fixed := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	r.Append(LogLine{Time: fixed, Level: "info", Message: "with time"})
+
+	b := r.Backlog()
+	if b[0].Time.IsZero() {
+		t.Error("expected Append to stamp a line that has no time")
+	}
+	if !b[1].Time.Equal(fixed) {
+		t.Errorf("expected Append to keep a given time, got %v", b[1].Time)
+	}
+}
+
 func TestLogRingSubscriberReceives(t *testing.T) {
 	r := NewLogRing(10)
 	ch, cancel := r.Subscribe(4)

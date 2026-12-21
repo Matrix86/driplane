@@ -3,14 +3,16 @@ package web
 
 import (
 	"sync"
+	"time"
 
 	"github.com/evilsocket/islazy/log"
 )
 
 // LogLine is a single log entry exposed to the UI
 type LogLine struct {
-	Level   string `json:"level"`
-	Message string `json:"message"`
+	Time    time.Time `json:"time"`
+	Level   string    `json:"level"`
+	Message string    `json:"message"`
 }
 
 // LogRing keeps the last N log lines in memory and fans them out to subscribers
@@ -37,6 +39,10 @@ func NewLogRing(size int) *LogRing {
 // Append stores a line and delivers it to the subscribers. It never blocks:
 // lines are dropped for subscribers that are not keeping up.
 func (r *LogRing) Append(l LogLine) {
+	if l.Time.IsZero() {
+		l.Time = time.Now()
+	}
+
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
