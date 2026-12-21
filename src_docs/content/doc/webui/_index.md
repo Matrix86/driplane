@@ -42,6 +42,8 @@ it was changed in the configuration or a new one was generated at restart,
 the sign-in screen comes back over the page without reloading it, so
 unsaved changes in the editor are kept.
 
+![The sign-in screen](screenshots/webui-login.png)
+
 ## Security
 
 The interface writes the files that the daemon executes: rules, templates and
@@ -88,6 +90,9 @@ running feeders, and the **Reload** and **Pause/Resume feeders** buttons.
   messages emitted by the feeders, filter errors), the table of loaded rules
   with their feeder, file, state, last event and counters, and the latest log
   lines at info level and above.
+
+  ![Overview: counters with message rates, the rules table with live activity, and the latest log lines](screenshots/webui-overview.png)
+
 - **Editor** — rules, templates and JS plugins, with syntax highlighting for
   the rule DSL, autocompletion of filter and feeder names (`Ctrl+Space`), and
   syntax validation while typing; a parse error highlights its line.
@@ -97,14 +102,22 @@ running feeders, and the **Reload** and **Pause/Resume feeders** buttons.
   the driplane binary in a temporary copy of the rules directory, so the
   running daemon is never touched. The **Reference** tab lists every feeder
   and filter and inserts one at the cursor.
+
+  ![Editor: a rule file open, with the file tree on the left and the Reference tab on the right](screenshots/webui-editor.png)
+
 - **Pipelines** — one rule at a time, drawn as its chain of nodes, each with
   the messages it emitted (feeder) or received, passed and dropped (filters),
   and when it last saw one. Selecting a node shows its counters; below it are
   the rule's source, read from the file on disk, and the log lines that rule
   wrote. **Edit source** opens the file in the editor at that rule.
+
+  ![Pipelines: a rule drawn as feeder, text filter and format filter, with the selected filter's counters and the rule source](screenshots/webui-pipelines.png)
+
 - **Logs** — the live log, filterable by level, by rule (from the
   `[rule::filter]` prefix the filters log with) and by text or `/regex/`.
   The stream can be paused while reading, and the visible lines downloaded.
+
+  ![Logs: the live log with level, rule and text filters](screenshots/webui-logs.png)
 
 The status is polled every second while the page is visible, and not at all
 while the tab is in the background. The Overview also shows, from those

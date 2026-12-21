@@ -291,6 +291,7 @@ a.chip:hover { border-color: var(--accent-line); color: var(--accent); transform
 
 /* ---------- Prose ---------- */
 .prose { margin-top: 24px; color: var(--text-2); }
+.prose img { display: block; margin: 20px 0; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 18px 50px rgba(0, 0, 0, .35); }
 .prose > :first-child { margin-top: 0; }
 .prose h2, .prose h3, .prose h4 { position: relative; color: var(--text); font-family: var(--display); letter-spacing: -.01em; line-height: 1.25; }
 .prose h2 { margin: 48px 0 16px; font-size: 26px; }

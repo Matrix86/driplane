@@ -290,6 +290,18 @@ loopback and put a reverse proxy in front of it if you need remote access. See
 the [documentation](https://matrix86.github.io/driplane/en/doc/webui/) for the
 details.
 
+<p align="center">
+  <img src="src_docs/static/screenshots/webui-overview.png" alt="driplane web interface: the Overview with live counters, rule activity and the latest log lines" width="900"/>
+</p>
+
+<table>
+  <tr>
+    <td align="center" width="33%"><a href="src_docs/static/screenshots/webui-pipelines.png"><img src="src_docs/static/screenshots/webui-pipelines.png" alt="Pipelines view"/></a><br/><sub>Pipelines: each rule as a chain of nodes, with live counters</sub></td>
+    <td align="center" width="33%"><a href="src_docs/static/screenshots/webui-editor.png"><img src="src_docs/static/screenshots/webui-editor.png" alt="Editor view"/></a><br/><sub>Editor: syntax highlighting, validation while typing, dry run</sub></td>
+    <td align="center" width="33%"><a href="src_docs/static/screenshots/webui-logs.png"><img src="src_docs/static/screenshots/webui-logs.png" alt="Logs view"/></a><br/><sub>Logs: live stream, filtered by level, rule or regex</sub></td>
+  </tr>
+</table>
+
 ---
 
 ## 📚 Documentation
