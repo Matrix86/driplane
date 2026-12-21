@@ -1,0 +1,38 @@
+{{ $page := . }}
+<header class="site-header">
+  <div class="bar">
+    {{ if not .IsHome }}
+    <button type="button" class="menu-btn" id="menu-btn" aria-label="Open documentation menu" aria-expanded="false" aria-controls="sidebar">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg>
+    </button>
+    {{ end }}
+    <a class="brand" href="{{ site.Home.RelPermalink }}">{{ partial "logo.html" . }}<span>driplane</span></a>
+    <nav class="main-nav" aria-label="Main">
+      {{ range site.Menus.main }}
+        {{ $active := false }}
+        {{ with .Page }}{{ $active = or (eq $page .) ($page.IsDescendant .) }}{{ end }}
+        {{ $ext := hasPrefix .URL "http" }}
+        <a href="{{ .URL }}"{{ if $active }} aria-current="true"{{ end }}{{ if $ext }} rel="noopener"{{ end }}>{{ .Name }}</a>
+      {{ end }}
+    </nav>
+    <div class="spacer"></div>
+    {{ with site.Home.OutputFormats.Get "json" }}
+    <div class="search" role="search">
+      <label class="search-box">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        <span class="sr-only">Search the documentation</span>
+        <input id="search-input" type="search" placeholder="Search filters, feeders, params…" autocomplete="off" spellcheck="false"
+          role="combobox" aria-expanded="false" aria-controls="search-results" aria-autocomplete="list" data-index="{{ .RelPermalink }}">
+        <kbd aria-hidden="true">/</kbd>
+      </label>
+      <ul id="search-results" class="search-results" role="listbox" aria-label="Search results" hidden></ul>
+    </div>
+    {{ end }}
+    {{ with site.Params.version }}<span class="pill">{{ . }}</span>{{ end }}
+    {{ with site.Params.github }}
+    <a class="icon-link" href="{{ . }}" aria-label="driplane on GitHub" rel="noopener">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 19c-4 1.4-4-2-6-2.5M15 21v-3.5a3 3 0 0 0-.8-2.3c2.8-.3 5.8-1.4 5.8-6.2a4.8 4.8 0 0 0-1.3-3.3 4.5 4.5 0 0 0-.1-3.3s-1.1-.3-3.4 1.3a11.6 11.6 0 0 0-6.2 0C6.6 2.1 5.5 2.4 5.5 2.4a4.5 4.5 0 0 0-.1 3.3A4.8 4.8 0 0 0 4 9c0 4.8 3 5.9 5.8 6.2a3 3 0 0 0-.8 2.3V21"></path></svg>
+    </a>
+    {{ end }}
+  </div>
+</header>

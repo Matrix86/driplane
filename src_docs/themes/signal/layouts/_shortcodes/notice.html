@@ -1,0 +1,9 @@
+{{- $type := .Get 0 | default "info" -}}
+{{- $title := .Get 1 -}}
+{{- $example := eq (lower $title) "example" -}}
+<div class="notice notice--{{ $type }}{{ if $example }} example{{ end }}" role="note">
+  {{- with $title }}
+  <div class="notice-title">{{ if not $example }}{{ partial "notice-icon.html" $type }}{{ end }}{{ . }}</div>
+  {{- end }}
+  <div class="notice-body">{{ $.Page.RenderString (dict "display" "block") (trim $.Inner "\n ") }}</div>
+</div>

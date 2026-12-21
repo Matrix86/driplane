@@ -17,3 +17,7 @@ testing/*
 bin/*
 # to avoid the error 'error=git is currently in a dirty state, please check in your pipeline what can be changing the following files:' on goreleaser
 .github/CHANGELOG.md
+# Hugo build output and cache
+src_docs/public/
+src_docs/resources/_gen/
+src_docs/.hugo_build.lock

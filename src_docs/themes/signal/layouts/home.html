@@ -1,0 +1,90 @@
+{{ define "main" }}
+{{ $h := .Params.hero }}
+<main id="content">
+  <section class="wrap hero" aria-labelledby="hero-title">
+    <div class="hero-copy">
+      {{ with $h.eyebrow }}<p class="eyebrow">{{ . }}</p>{{ end }}
+      <h1 id="hero-title">{{ range $h.title }}<span class="line">{{ . }}</span>{{ end }}</h1>
+      {{ with $h.text }}<p class="lead">{{ . }}</p>{{ end }}
+      <div class="actions">
+        {{ range $h.buttons }}
+        <a class="btn {{ if .primary }}btn-primary{{ else }}btn-ghost{{ end }}" href="{{ if hasPrefix .link "http" }}{{ .link }}{{ else }}{{ (site.GetPage .link).RelPermalink }}{{ end }}">{{ .text }}{{ if .primary }}<span class="arrow" aria-hidden="true">→</span>{{ end }}</a>
+        {{ end }}
+      </div>
+      {{ with $h.install }}
+      <div class="install">
+        <span class="prompt" aria-hidden="true">$</span>
+        <code>{{ . }}</code>
+        <button type="button" class="copy-btn" data-copy="{{ . }}" aria-label="Copy install command">
+          <svg class="i-copy" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h10"></path></svg>
+          <svg class="i-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"></path></svg>
+        </button>
+      </div>
+      {{ end }}
+    </div>
+    {{ with $h.rule }}
+    <figure class="window" aria-label="Example rule">
+      <div class="window-bar" aria-hidden="true"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="file">{{ $h.ruleFile | default "example.rule" }}</span></div>
+      <pre><code>{{ range $i, $l := split (strings.TrimRight "\n" .) "\n" }}<span class="ln" style="--i: {{ $i }}">{{ $l }}</span>{{ end }}<span class="cursor" aria-hidden="true"></span></code></pre>
+    </figure>
+    {{ end }}
+  </section>
+
+  {{ with .Params.pipeline }}
+  <section class="wrap" aria-labelledby="flow-title" style="padding-bottom: 72px">
+    <h2 class="kicker" id="flow-title">What that rule does</h2>
+    <ol class="pipeline">
+      {{ $n := len . }}
+      {{ range $i, $s := . }}
+      <li>
+        <div class="step {{ $s.kind }}" style="--i: {{ $i }}">
+          <div class="kind">{{ $s.kind }}</div>
+          <div class="name">{{ $s.name }}</div>
+          <div class="desc">{{ $s.desc }}</div>
+        </div>
+        {{ if lt (add $i 1) $n }}<span class="flow" aria-hidden="true"><span class="packet" style="--i: {{ $i }}"></span></span>{{ end }}
+      </li>
+      {{ end }}
+    </ol>
+  </section>
+  {{ end }}
+
+  {{ with .Params.features }}
+  <section class="section section-alt" aria-labelledby="feat-title">
+    <div class="wrap">
+      <h2 id="feat-title" class="reveal">{{ $.Params.featuresTitle | default "Features" }}</h2>
+      <div class="features">
+        {{ range $i, $f := . }}
+        <div class="feature reveal" style="--d: {{ mul $i 0.06 }}s">
+          <span class="ico" aria-hidden="true">{{ partial "icon.html" $f.icon }}</span>
+          <h3>{{ $f.title }}</h3>
+          <p>{{ $f.text }}</p>
+        </div>
+        {{ end }}
+      </div>
+    </div>
+  </section>
+  {{ end }}
+
+  {{ with .Params.catalog }}
+  <section class="wrap section" aria-labelledby="cat-title">
+    <div class="section-head reveal">
+      <h2 id="cat-title">Filter catalog</h2>
+      {{ with site.GetPage "/doc/filters" }}<a class="link-accent" href="{{ .RelPermalink }}">All filters →</a>{{ end }}
+    </div>
+    <div class="catalog">
+      {{ range $i, $c := . }}
+      <div class="cat reveal" style="--d: {{ mul $i 0.04 }}s">
+        <span class="cat-name">{{ $c.name }}</span>
+        <div class="chips">
+        {{ range $name := $c.filters }}
+          {{ with site.GetPage (printf "/doc/filters/%s" $name) }}<a class="chip" href="{{ .RelPermalink }}">{{ $name }}</a>{{ else }}<span class="chip">{{ $name }}</span>{{ end }}
+        {{ end }}
+        </div>
+      </div>
+      {{ end }}
+    </div>
+  </section>
+  {{ end }}
+</main>
+{{ end }}

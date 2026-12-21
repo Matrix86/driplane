@@ -18,13 +18,23 @@ func TestDeleteOnGC(t *testing.T) {
 	gc := 1 * time.Second
 	m := NewTTLMap(gc)
 	m.Put("key", "value", 0)
-	l := len(m.dict)
-	time.Sleep(1010 * time.Millisecond)
-	if _, ok := m.dict["key"]; ok {
-		t.Errorf("the expired key has not been removed")
+	l := m.Len()
+
+	// The GC goroutine runs every second: poll (under the map lock, the GC
+	// writes concurrently) instead of relying on a tight sleep.
+	removed := false
+	for deadline := time.Now().Add(3 * gc); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		m.RLock()
+		_, ok := m.dict["key"]
+		n := len(m.dict)
+		m.RUnlock()
+		if !ok && n < l {
+			removed = true
+			break
+		}
 	}
-	if len(m.dict) >= l {
-		t.Errorf("the expired key has not been removed from the GC")
+	if !removed {
+		t.Errorf("the expired key has not been removed by the GC")
 	}
 }
 

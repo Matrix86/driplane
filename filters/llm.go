@@ -14,6 +14,7 @@ import (
 	"github.com/mozilla-ai/any-llm-go/providers"
 	"github.com/mozilla-ai/any-llm-go/providers/anthropic"
 	"github.com/mozilla-ai/any-llm-go/providers/deepseek"
+	"github.com/mozilla-ai/any-llm-go/providers/gateway"
 	"github.com/mozilla-ai/any-llm-go/providers/gemini"
 	"github.com/mozilla-ai/any-llm-go/providers/groq"
 	"github.com/mozilla-ai/any-llm-go/providers/llamacpp"
@@ -21,48 +22,65 @@ import (
 	"github.com/mozilla-ai/any-llm-go/providers/mistral"
 	"github.com/mozilla-ai/any-llm-go/providers/ollama"
 	"github.com/mozilla-ai/any-llm-go/providers/openai"
+	"github.com/mozilla-ai/any-llm-go/providers/zai"
 
 	"github.com/evilsocket/islazy/log"
 )
 
-// providerFactory is a function that creates a provider from config options
-type providerFactory func(opts ...anyllm.Option) (providers.Provider, error)
+// providerFactory is a function that creates a provider from the filter
+// parameters and the any-llm config options built from them
+type providerFactory func(params map[string]string, opts ...anyllm.Option) (providers.Provider, error)
 
 // supportedProviders maps provider names to their constructors
 var supportedProviders = map[string]providerFactory{
-	"openai": func(opts ...anyllm.Option) (providers.Provider, error) {
+	"openai": func(_ map[string]string, opts ...anyllm.Option) (providers.Provider, error) {
 		return openai.New(opts...)
 	},
-	"anthropic": func(opts ...anyllm.Option) (providers.Provider, error) {
+	"anthropic": func(_ map[string]string, opts ...anyllm.Option) (providers.Provider, error) {
 		return anthropic.New(opts...)
 	},
-	"ollama": func(opts ...anyllm.Option) (providers.Provider, error) {
+	"ollama": func(_ map[string]string, opts ...anyllm.Option) (providers.Provider, error) {
 		return ollama.New(opts...)
 	},
-	"deepseek": func(opts ...anyllm.Option) (providers.Provider, error) {
+	"deepseek": func(_ map[string]string, opts ...anyllm.Option) (providers.Provider, error) {
 		return deepseek.New(opts...)
 	},
-	"groq": func(opts ...anyllm.Option) (providers.Provider, error) {
+	"groq": func(_ map[string]string, opts ...anyllm.Option) (providers.Provider, error) {
 		return groq.New(opts...)
 	},
-	"mistral": func(opts ...anyllm.Option) (providers.Provider, error) {
+	"mistral": func(_ map[string]string, opts ...anyllm.Option) (providers.Provider, error) {
 		return mistral.New(opts...)
 	},
-	"gemini": func(opts ...anyllm.Option) (providers.Provider, error) {
+	"gemini": func(_ map[string]string, opts ...anyllm.Option) (providers.Provider, error) {
 		return gemini.New(opts...)
 	},
-	"llamacpp": func(opts ...anyllm.Option) (providers.Provider, error) {
+	"llamacpp": func(_ map[string]string, opts ...anyllm.Option) (providers.Provider, error) {
 		return llamacpp.New(opts...)
 	},
-	"llamafile": func(opts ...anyllm.Option) (providers.Provider, error) {
+	"llamafile": func(_ map[string]string, opts ...anyllm.Option) (providers.Provider, error) {
 		return llamafile.New(opts...)
+	},
+	"zai": func(_ map[string]string, opts ...anyllm.Option) (providers.Provider, error) {
+		return zai.New(opts...)
+	},
+	"gateway": func(p map[string]string, opts ...anyllm.Option) (providers.Provider, error) {
+		// In non-platform mode the gateway ignores the API key and expects
+		// the key in a dedicated header: use api_key as the gateway key.
+		if v := p["api_key"]; v != "" {
+			opts = append(opts, gateway.WithGatewayKey(v))
+		}
+		return gateway.New(opts...)
+	},
+	"bedrock": func(p map[string]string, _ ...anyllm.Option) (providers.Provider, error) {
+		return newBedrockProvider(p)
 	},
 }
 
 // LLM is a Filter that sends the input Message to a Large Language Model
 // and propagates the response. It uses github.com/mozilla-ai/any-llm-go
 // to support multiple LLM providers (OpenAI, Anthropic, Ollama, DeepSeek,
-// Groq, Mistral, Gemini, llama.cpp, Llamafile).
+// Groq, Mistral, Gemini, llama.cpp, Llamafile, Z.ai, any-llm gateway) plus a
+// native Amazon Bedrock provider based on the AWS SDK Converse API.
 type LLM struct {
 	Base
 
@@ -161,7 +179,7 @@ func NewLLMFilter(p map[string]string) (Filter, error) {
 		opts = append(opts, anyllm.WithBaseURL(v))
 	}
 
-	provider, err := supportedProviders[providerName](opts...)
+	provider, err := supportedProviders[providerName](p, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("llmfilter: error creating %s provider: %s", providerName, err)
 	}

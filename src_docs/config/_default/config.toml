@@ -1,33 +1,22 @@
 baseURL = "https://matrix86.github.io/driplane/"
 title = "Driplane documentation"
-theme = "zdoc"
+theme = "signal"
 
 defaultContentLanguage = "en"
 defaultContentLanguageInSubdir = true
-hasCJKLanguage = true
-
-[author]
-    name = "Matrix86"
-    homepage = "https://github.com/Matrix86/"
-
-copyright = "&copy;{year}, All Rights Reserved"
-timeout = 10000
 enableEmoji = true
-paginate = 13
-rssLimit = 100
-
-googleAnalytics = ""
+disableKinds = ["taxonomy", "term"]
+timeout = "30s"
 
 [markup]
 [markup.goldmark]
 [markup.goldmark.renderer]
 hardWraps = true
 unsafe = true
-xHTML = true
+xhtml = true
 [markup.highlight]
 codeFences = true
-lineNos = true
-lineNumbersInTable = true
+lineNos = false
 noClasses = false
 [markup.tableOfContents]
 endLevel = 4
@@ -36,8 +25,3 @@ startLevel = 2
 
 [outputs]
 home = ["HTML", "RSS", "JSON"]
-
-[taxonomies]
-tag = "tags"
-
-publishDir = "docs"

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/Matrix86/driplane/filters"
@@ -562,3 +563,115 @@ func TestAddNodeRuleCallWithFeederError(t *testing.T) {
 
 // Ensure filter package init runs (factories available)
 var _ filters.Filter
+
+func xtEchoNode(next *Node) *Node {
+	return &Node{Filter: &FilterNode{Name: "echo", Params: []*Param{}, Next: next}}
+}
+
+func TestGetRuleCallFromDependency(t *testing.T) {
+	rs := RuleSetInstance()
+	config := &Configuration{flat: map[string]string{}}
+
+	ast := &AST{
+		Dependencies: map[string]*AST{
+			"xt_dep.rule": {Rules: []*RuleNode{{Identifier: "xt_shared", First: xtEchoNode(nil)}}},
+		},
+		Rules: []*RuleNode{{
+			Identifier: "xt_main",
+			First:      &Node{RuleCall: &RuleCall{Name: "xt_shared", Next: xtEchoNode(nil)}},
+		}},
+	}
+	deps, err := rs.CompileAst("xt_main.rule", ast, config)
+	if err != nil {
+		t.Fatalf("CompileAst: %s", err)
+	}
+	if len(deps) != 1 || deps[0] != "xt_dep.rule" {
+		t.Fatalf("deps: %v", deps)
+	}
+
+	p := &PipeRule{Name: "x", file: "xt_main.rule", config: config, ruleset: rs}
+	r, err := p.getRuleCall(&RuleCall{Name: "xt_shared"})
+	if err != nil {
+		t.Fatalf("getRuleCall: %s", err)
+	}
+	if r != rs.rules["xt_dep.rule:xt_shared"] {
+		t.Fatalf("expected the rule from the dependency file")
+	}
+
+	// The caller chains its own echo after the shared rule's last filter.
+	main := rs.rules["xt_main.rule:xt_main"]
+	if main == nil || len(main.nodes) != 1 {
+		t.Fatalf("xt_main should own exactly one (echo) node, got %+v", main)
+	}
+	sharedLast := r.getLastNode().(filters.Filter)
+	if !rs.bus.HasCallback(sharedLast.GetIdentifier()) {
+		t.Fatalf("caller's filter must subscribe to the shared rule's last node")
+	}
+}
+
+func TestAddNodeRuleCallErrorsAndChaining(t *testing.T) {
+	rs := RuleSetInstance()
+	config := &Configuration{flat: map[string]string{}}
+	file := "xt_chain.rule"
+
+	// Unknown rule call.
+	p := &PipeRule{Name: "c", file: file, config: config, ruleset: rs}
+	if err := p.addNode(&Node{RuleCall: &RuleCall{Name: "xt_missing"}}, ""); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("expected not found error, got %v", err)
+	}
+
+	// Empty node is a no-op.
+	if err := p.addNode(&Node{}, "prev"); err != nil {
+		t.Fatalf("empty node: %v", err)
+	}
+
+	// Rule call with prev: the called rule's first filter subscribes to prev.
+	if err := rs.AddRule(file, &RuleNode{Identifier: "xt_filters", First: xtEchoNode(xtEchoNode(nil))}, config, nil); err != nil {
+		t.Fatal(err)
+	}
+	prev := "xt_prev_topic:1"
+	if rs.bus.HasCallback(prev) {
+		t.Fatalf("precondition: no subscribers on %s", prev)
+	}
+	if err := p.addNode(&Node{RuleCall: &RuleCall{Name: "xt_filters"}}, prev); err != nil {
+		t.Fatalf("addNode: %v", err)
+	}
+	if !rs.bus.HasCallback(prev) {
+		t.Fatalf("called rule's first node must subscribe to %s", prev)
+	}
+
+	// Rule call to a feeder rule without prev: chaining continues from the feeder.
+	freq := "1h"
+	if err := rs.AddRule(file, &RuleNode{Identifier: "xt_feed", Feeder: &FeederNode{Name: "timer", Params: []*Param{{Name: "freq", Value: &Value{String: &freq}}}}}, config, nil); err != nil {
+		t.Fatal(err)
+	}
+	feed := rs.rules[file+":xt_feed"]
+	q := &PipeRule{Name: "q", file: file, config: config, ruleset: rs}
+	if err := q.addNode(&Node{RuleCall: &RuleCall{Name: "xt_feed", Next: xtEchoNode(nil)}}, ""); err != nil {
+		t.Fatalf("addNode feeder call: %v", err)
+	}
+	if len(q.nodes) != 1 || !rs.bus.HasCallback(feed.getLastNode().(interface{ GetIdentifier() string }).GetIdentifier()) {
+		t.Fatalf("echo must be chained after the feeder")
+	}
+
+	// Rule with no nodes: unknown node type.
+	rs.rules[file+":xt_empty"] = &PipeRule{Name: "xt_empty", file: file, ruleset: rs}
+	if err := q.addNode(&Node{RuleCall: &RuleCall{Name: "xt_empty"}}, ""); err == nil || !strings.Contains(err.Error(), "unknown node type") {
+		t.Fatalf("expected unknown node type error, got %v", err)
+	}
+}
+
+func TestNewPipeRuleFeederWithBadFilter(t *testing.T) {
+	freq := "1h"
+	node := &RuleNode{
+		Identifier: "xt_feeder_bad",
+		Feeder: &FeederNode{
+			Name:   "timer",
+			Params: []*Param{{Name: "freq", Value: &Value{String: &freq}}},
+			Next:   &Node{Filter: &FilterNode{Name: "xt_does_not_exist", Params: []*Param{}}},
+		},
+	}
+	if _, err := NewPipeRule(RuleSetInstance(), node, &Configuration{flat: map[string]string{}}, "xt_bad.rule", nil); err == nil {
+		t.Fatalf("expected error for unknown filter after feeder")
+	}
+}

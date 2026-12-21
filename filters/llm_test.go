@@ -509,7 +509,7 @@ func TestLLMDoFilterModelInParams(t *testing.T) {
 }
 
 func TestLLMSupportedProviders(t *testing.T) {
-	expected := []string{"openai", "anthropic", "ollama", "deepseek", "groq", "mistral", "gemini", "llamacpp", "llamafile"}
+	expected := []string{"openai", "anthropic", "ollama", "deepseek", "groq", "mistral", "gemini", "llamacpp", "llamafile", "zai", "gateway", "bedrock"}
 	for _, name := range expected {
 		if _, ok := supportedProviders[name]; !ok {
 			t.Errorf("expected provider '%s' to be in supportedProviders map", name)

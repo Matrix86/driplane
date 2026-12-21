@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/Matrix86/driplane/blob/master/LICENSE.md"><img src="https://img.shields.io/github/license/Matrix86/driplane" alt="License"/></a>
   <a href="https://github.com/Matrix86/driplane"><img src="https://img.shields.io/github/go-mod/go-version/Matrix86/driplane" alt="Go version"/></a>
-  <a href="https://github.com/Matrix86/driplane/actions"><img src="https://img.shields.io/github/workflow/status/Matrix86/driplane/Build%20and%20Test/master" alt="Build Status"/></a>
+  <a href="https://github.com/Matrix86/driplane/actions"><img src="https://img.shields.io/github/actions/workflow/status/Matrix86/driplane/build.yml?branch=master" alt="Build Status"/></a>
   <a href="https://github.com/Matrix86/driplane/releases/latest"><img src="https://img.shields.io/github/v/release/Matrix86/driplane?color=red" alt="Latest Release"/></a>
   <a href="https://codecov.io/gh/Matrix86/driplane"><img src="https://img.shields.io/codecov/c/github/Matrix86/driplane" alt="Coverage"/></a>
   <a href="https://www.buymeacoffee.com/mtx86"><img src="https://img.shields.io/badge/Buy%20me%20a-%F0%9F%8D%BA%20beer-blue?style=flat-square&color=grey&labelColor=blue&logo=buymeacoffee&logoColor=white" alt="Buy me a beer"/></a>
