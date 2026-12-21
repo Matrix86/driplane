@@ -326,7 +326,7 @@ func (f *Imap) Start() {
 		}
 	}()
 
-	f.isRunning = true
+	f.isRunning.Store(true)
 }
 
 // Stop handles the Feeder shutdown
@@ -337,7 +337,7 @@ func (f *Imap) Stop() {
 	case f.stopChan <- true:
 	default:
 	}
-	f.isRunning = false
+	f.isRunning.Store(false)
 }
 
 // OnEvent is called when an event occurs

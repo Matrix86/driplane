@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://github.com/Matrix86/driplane/raw/gh-pages/logo.png" alt="Driplane Logo" width="300"/>
+  <img src="src_docs/static/logo.svg" alt="Driplane Logo" width="160"/>
 </p>
 
 <p align="center">
@@ -263,13 +263,44 @@ config_changed => @ConfigFile |
 ```
 Usage: driplane [options]
 
-  -config string    Path to the configuration file
-  -rules  string    Path to the rules directory
-  -js     string    Path to the JS plugins directory
-  -debug            Enable verbose debug logging
-  -dry-run          Parse and validate rules without running them
-  -help             Show this help message
+  -config string        Path to the configuration file
+  -rules string         Path to the rules directory
+  -js string            Path to the JS plugins directory
+  -debug                Enable verbose debug logging
+  -dry-run              Parse and validate rules without running them
+  -web                  Enable the embedded web interface
+  -web-address string   Address of the embedded web interface (default 127.0.0.1:8080)
+  -help                 Show this help message
 ```
+
+---
+
+## Web interface
+
+driplane can serve an embedded web interface to write rules, templates and JS
+plugins, validate them and watch the running pipelines:
+
+```bash
+driplane -config config.yaml -web
+```
+
+It binds to `127.0.0.1:8080` and prints a URL containing a freshly generated
+token. Since the interface writes the files the daemon executes, keep it on
+loopback and put a reverse proxy in front of it if you need remote access. See
+the [documentation](https://matrix86.github.io/driplane/en/doc/webui/) for the
+details.
+
+<p align="center">
+  <img src="src_docs/static/screenshots/webui-overview.png" alt="driplane web interface: the Overview with live counters, rule activity and the latest log lines" width="900"/>
+</p>
+
+<table>
+  <tr>
+    <td align="center" width="33%"><a href="src_docs/static/screenshots/webui-pipelines.png"><img src="src_docs/static/screenshots/webui-pipelines.png" alt="Pipelines view"/></a><br/><sub>Pipelines: each rule as a chain of nodes, with live counters</sub></td>
+    <td align="center" width="33%"><a href="src_docs/static/screenshots/webui-editor.png"><img src="src_docs/static/screenshots/webui-editor.png" alt="Editor view"/></a><br/><sub>Editor: syntax highlighting, validation while typing, dry run</sub></td>
+    <td align="center" width="33%"><a href="src_docs/static/screenshots/webui-logs.png"><img src="src_docs/static/screenshots/webui-logs.png" alt="Logs view"/></a><br/><sub>Logs: live stream, filtered by level, rule or regex</sub></td>
+  </tr>
+</table>
 
 ---
 
@@ -283,6 +314,7 @@ Full documentation is available at **[https://matrix86.github.io/driplane/doc/](
 - [All feeders with parameters](https://matrix86.github.io/driplane/en/doc/feeders/)
 - [All filters with parameters](https://matrix86.github.io/driplane/en/doc/filters/)
 - [JavaScript plugin system](https://matrix86.github.io/driplane/en/doc/filters/js/basics/)
+- [Embedded web interface](https://matrix86.github.io/driplane/en/doc/webui/)
 
 ---
 

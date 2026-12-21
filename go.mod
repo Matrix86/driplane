@@ -15,6 +15,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/credentials v1.22.2
 	github.com/aws/aws-sdk-go-v2/service/bedrockruntime v1.66.2
 	github.com/aws/smithy-go v1.31.2
+	github.com/dop251/goja v0.0.0-20260305124333-6a7976c22267
 	github.com/elastic/go-elasticsearch/v7 v7.17.10
 	github.com/evilsocket/islazy v1.11.0
 	github.com/g8rswimmer/go-twitter/v2 v2.1.5
@@ -76,9 +77,11 @@ require (
 	github.com/go-ini/ini v1.67.0 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
+	github.com/go-sourcemap/sourcemap v2.1.3+incompatible // indirect
 	github.com/gobwas/glob v0.2.3 // indirect
 	github.com/golang/protobuf v1.5.4 // indirect
 	github.com/google/go-cmp v0.7.0 // indirect
+	github.com/google/pprof v0.0.0-20230207041349-798e818bf904 // indirect
 	github.com/gotd/ige v0.2.2 // indirect
 	github.com/gotd/neo v0.1.5 // indirect
 	github.com/huandu/xstrings v1.5.0 // indirect

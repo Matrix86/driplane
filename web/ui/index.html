@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- The initial navigation carries ?token=... in its own URL. Sub-resource
+       requests (the <link>/<script> tags below) fire while this document is
+       still parsing, before app.js can call history.replaceState to scrub
+       the query string, so without this they would each send
+       "Referer: http://host/?token=..." to this server and to any proxy
+       sitting in front of it. no-referrer drops the Referer header on every
+       request this document makes. -->
+  <meta name="referrer" content="no-referrer">
+  <title>driplane</title>
+  <!-- inline icon: no request to /favicon.ico, which sits outside the UI's
+       path when it is served under a prefix -->
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='3 1 18 20' fill='none' stroke='%234fd1c5' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2.5C9 7 6 10.2 6 14a6 6 0 0 0 12 0c0-3.8-3-7-6-11.5z'/%3E%3Cpath d='M9.5 15.5a2.5 2.5 0 0 0 2.5 2.5'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="vendor/codemirror.css">
+  <link rel="stylesheet" href="vendor/show-hint.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#/overview">
+      <svg class="drop" width="24" height="24" viewBox="0 0 24 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="body"><path d="M12 2.5C9 7 6 10.2 6 14a6 6 0 0 0 12 0c0-3.8-3-7-6-11.5z"/><path d="M9.5 15.5a2.5 2.5 0 0 0 2.5 2.5"/></g><circle class="drip" cx="12" cy="22.5" r="1.4" fill="currentColor" stroke="none"/></svg>
+      <span>driplane</span>
+    </a>
+    <nav class="tabs" aria-label="Main">
+      <a href="#/overview" data-view="overview">Overview</a>
+      <a href="#/editor" data-view="editor">Editor</a>
+      <a href="#/pipelines" data-view="pipelines">Pipelines</a>
+      <a href="#/logs" data-view="logs">Logs</a>
+    </nav>
+    <div class="spacer"></div>
+    <div id="state" class="pill" role="status"><span class="dot"></span><span class="label">connecting</span><span class="extra"></span></div>
+    <div class="actions">
+      <button type="button" id="btn-reload">Reload</button>
+      <button type="button" id="btn-pause">Pause feeders</button>
+      <button type="button" id="btn-signout" class="quiet">Sign out</button>
+    </div>
+  </header>
+
+  <div id="login" class="login" hidden>
+    <form id="login-form" class="login-card" novalidate>
+      <div class="login-brand">
+        <svg class="drop" width="30" height="30" viewBox="0 0 24 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="body"><path d="M12 2.5C9 7 6 10.2 6 14a6 6 0 0 0 12 0c0-3.8-3-7-6-11.5z"/><path d="M9.5 15.5a2.5 2.5 0 0 0 2.5 2.5"/></g><circle class="drip" cx="12" cy="22.5" r="1.4" fill="currentColor" stroke="none"/></svg>
+        <h1>driplane</h1>
+      </div>
+      <p class="muted">Sign in with the access token: <code>web.token</code> in the configuration file. If it is not set, the daemon prints a new one in its log at every start.</p>
+      <label for="login-token">Access token</label>
+      <input type="password" id="login-token" name="token" autocomplete="current-password" spellcheck="false" autocapitalize="off" required>
+      <label class="check"><input type="checkbox" id="login-remember"> Keep me signed in on this browser</label>
+      <p id="login-error" class="login-error" role="alert" hidden></p>
+      <button type="submit" class="primary" id="login-submit">Sign in</button>
+    </form>
+  </div>
+
+  <div id="banner" class="banner" role="alert" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- Overview -->
+  <main id="view-overview" class="view page" hidden>
+    <section class="col-main">
+      <div class="page-head">
+        <div>
+          <h1>Overview</h1>
+          <p id="ov-sub" class="muted"></p>
+        </div>
+        <button type="button" class="primary" id="ov-new">New rule</button>
+      </div>
+
+      <div class="stats">
+        <div class="stat"><div class="stat-label">Rules</div><div class="stat-value" id="st-rules">-</div><div class="stat-sub" id="st-rules-sub"></div></div>
+        <div class="stat"><div class="stat-label">Feeders running</div><div class="stat-value" id="st-feeders">-</div><div class="stat-sub" id="st-feeders-sub"></div></div>
+        <div class="stat"><div class="stat-label">Messages in · since load</div><div class="stat-value" id="st-in">-</div>
+          <div class="stat-foot"><span class="stat-sub" id="st-in-rate" title="Average over the last minute"></span><svg id="st-in-spark" class="spark" viewBox="0 0 120 28" preserveAspectRatio="none" aria-hidden="true"></svg></div></div>
+        <div class="stat errs"><div class="stat-label">Filter errors · since load</div><div class="stat-value" id="st-errors">-</div>
+          <div class="stat-foot"><span class="stat-sub" id="st-err-rate" title="Average over the last minute"></span><svg id="st-err-spark" class="spark" viewBox="0 0 120 28" preserveAspectRatio="none" aria-hidden="true"></svg></div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Rules</h2>
+          <label class="inline-field">Filter
+            <input type="search" id="ov-filter" placeholder="name, feeder or file" autocomplete="off">
+          </label>
+        </div>
+        <div class="table-scroll">
+          <table class="table" id="ov-rules">
+            <thead>
+              <tr>
+                <th scope="col">Rule</th>
+                <th scope="col">Feeder</th>
+                <th scope="col">File</th>
+                <th scope="col">State</th>
+                <th scope="col">Last event</th>
+                <th scope="col">Activity · 30 s</th>
+                <th scope="col" class="num">Messages</th>
+                <th scope="col" class="num">Errors</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+          <p class="empty" id="ov-empty" hidden>No rules loaded.</p>
+        </div>
+      </div>
+    </section>
+
+    <aside class="col-side card dark">
+      <div class="card-head">
+        <h2>Live log</h2>
+        <a href="#/logs">Open logs</a>
+      </div>
+      <div id="ov-log" class="mini-log"></div>
+    </aside>
+  </main>
+
+  <!-- Editor -->
+  <main id="view-editor" class="view workspace" hidden>
+    <nav id="tree" class="tree" aria-label="Files"></nav>
+
+    <section class="editor-pane">
+      <div class="toolbar">
+        <span id="current" class="mono">no file open</span>
+        <span id="dirty" class="badge warn" hidden>unsaved</span>
+        <div class="spacer"></div>
+        <button type="button" id="btn-validate">Validate</button>
+        <button type="button" id="btn-test">Dry run</button>
+        <button type="button" id="btn-save" title="Ctrl+S">Save</button>
+        <button type="button" class="primary" id="btn-save-reload">Save &amp; reload</button>
+      </div>
+      <div class="code-wrap"><textarea id="code"></textarea></div>
+      <div id="diagnostics" class="diagnostics" role="status"></div>
+    </section>
+
+    <aside class="side-pane">
+      <div class="side-tabs" role="tablist">
+        <button type="button" role="tab" id="tab-run" aria-selected="true" aria-controls="panel-run">Dry run</button>
+        <button type="button" role="tab" id="tab-ref" aria-selected="false" aria-controls="panel-ref">Reference</button>
+      </div>
+      <div id="panel-run" role="tabpanel" aria-labelledby="tab-run" class="side-body">
+        <p class="muted small">Compiles the whole rule set, with this buffer in place of the file on disk, in a separate process. Nothing is sent and the running rules are not touched.</p>
+        <div id="run-result" class="run-result" hidden>
+          <div id="run-status" class="run-status"></div>
+          <pre id="run-output" class="run-output"></pre>
+        </div>
+      </div>
+      <div id="panel-ref" role="tabpanel" aria-labelledby="tab-ref" class="side-body" hidden>
+        <p class="muted small">Click a name to insert it at the cursor.</p>
+        <h3>Feeders</h3>
+        <div id="ref-feeders" class="chips"></div>
+        <h3>Filters</h3>
+        <div id="ref-filters" class="chips"></div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Pipelines -->
+  <main id="view-pipelines" class="view workspace" hidden>
+    <nav class="tree" aria-label="Rules">
+      <div id="pl-list"></div>
+    </nav>
+    <section class="pipeline-pane">
+      <div id="pl-empty" class="empty big">Select a rule.</div>
+      <div id="pl-body" hidden>
+        <div class="page-head">
+          <div>
+            <div class="muted small mono" id="pl-file"></div>
+            <h1 class="mono" id="pl-name"></h1>
+          </div>
+          <div class="row-gap">
+            <span id="pl-state"></span>
+            <button type="button" id="pl-edit">Edit source</button>
+          </div>
+        </div>
+        <section class="flow-box" aria-label="Pipeline">
+          <div id="pl-flow" class="flow"></div>
+          <p class="muted small">Counters restart from zero on every reload.</p>
+        </section>
+        <div class="split">
+          <section class="card">
+            <div class="card-head"><h2 id="pl-node-title">Node</h2><span id="pl-node-kind" class="kind"></span></div>
+            <dl id="pl-node-stats" class="kv"></dl>
+            <div class="card-head sub"><h3>Rule source</h3></div>
+            <div id="pl-source" class="source"></div>
+          </section>
+          <section class="card">
+            <div class="card-head"><h2>Recent log lines</h2><a href="#/logs" id="pl-logs-link">In logs</a></div>
+            <div id="pl-log" class="mini-log"></div>
+          </section>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Logs -->
+  <main id="view-logs" class="view page column" hidden>
+    <div class="page-head">
+      <h1>Logs</h1>
+      <div class="muted small" id="lg-count"></div>
+    </div>
+    <div class="card toolbar-card">
+      <div class="level-chips" role="group" aria-label="Levels" id="lg-levels"></div>
+      <label class="inline-field">Rule
+        <select id="lg-rule"><option value="">all rules</option></select>
+      </label>
+      <label class="inline-field grow">Search
+        <input type="search" id="lg-search" placeholder="text or /regex/" autocomplete="off">
+      </label>
+      <button type="button" id="lg-pause" aria-pressed="false">Pause stream</button>
+      <button type="button" id="lg-download">Download</button>
+      <button type="button" id="lg-clear">Clear</button>
+    </div>
+    <div class="card dark table-scroll" id="lg-scroll">
+      <table class="table log-table">
+        <thead>
+          <tr><th scope="col" class="c-time">Time</th><th scope="col" class="c-level">Level</th><th scope="col" class="c-rule">Rule</th><th scope="col">Message</th></tr>
+        </thead>
+        <tbody id="lg-body"></tbody>
+      </table>
+      <p class="empty" id="lg-empty" hidden>No lines match.</p>
+    </div>
+  </main>
+
+  <script src="vendor/codemirror.js"></script>
+  <script src="vendor/javascript.js"></script>
+  <script src="vendor/show-hint.js"></script>
+  <script src="mode-rule.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

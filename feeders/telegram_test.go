@@ -698,7 +698,7 @@ func TestTelegramFeederStopAndOnEvent(t *testing.T) {
 		t.Error("context should not be cancelled when the feeder is not running")
 	}
 
-	tf.isRunning = true
+	tf.isRunning.Store(true)
 	tf.OnEvent(&data.Event{Type: "other"})
 	if tf.context.Err() != nil || !tf.IsRunning() {
 		t.Error("non-shutdown events must be ignored")

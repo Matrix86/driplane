@@ -390,7 +390,7 @@ func TestSlackStopAndOnEvent(t *testing.T) {
 	// http mode with a server that was never started
 	s, _ := slkNewFeeder(t, map[string]string{})
 	s.server = &http.Server{Addr: "127.0.0.1:0"}
-	s.isRunning = true
+	s.isRunning.Store(true)
 	s.OnEvent(&data.Event{})
 	s.Stop()
 	if s.IsRunning() {
@@ -404,7 +404,7 @@ func TestSlackStopAndOnEvent(t *testing.T) {
 	// socket mode: Stop releases the wait group taken by startEventsEndpoint
 	s3, _ := slkNewFeeder(t, map[string]string{"slack.socket_mode": "true"})
 	s3.wg.Add(1)
-	s3.isRunning = true
+	s3.isRunning.Store(true)
 	s3.Stop()
 	if s3.IsRunning() {
 		t.Errorf("socket mode feeder should not be running after Stop")
