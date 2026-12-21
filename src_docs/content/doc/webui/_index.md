@@ -33,6 +33,15 @@ the log together with the URL to open:
 [2026-08-19 10:00:00] imp web interface on http://127.0.0.1:8080/?token=Xy...
 ```
 
+Opening that link signs you in directly. Opening the plain address shows a
+sign-in screen that asks for the token and checks it with the daemon. The
+token is kept for the browser tab only, or in the browser's local storage
+when **Keep me signed in** is ticked; either way it is removed from the
+address bar. **Sign out** forgets it. If the token stops working, because
+it was changed in the configuration or a new one was generated at restart,
+the sign-in screen comes back over the page without reloading it, so
+unsaved changes in the editor are kept.
+
 ## Security
 
 The interface writes the files that the daemon executes: rules, templates and

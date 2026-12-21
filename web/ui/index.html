@@ -36,8 +36,24 @@
     <div class="actions">
       <button type="button" id="btn-reload">Reload</button>
       <button type="button" id="btn-pause">Pause feeders</button>
+      <button type="button" id="btn-signout" class="quiet">Sign out</button>
     </div>
   </header>
+
+  <div id="login" class="login" hidden>
+    <form id="login-form" class="login-card" novalidate>
+      <div class="login-brand">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3c3 4.5 6 7.6 6 11a6 6 0 0 1-12 0c0-3.4 3-6.5 6-11z"/></svg>
+        <h1>driplane</h1>
+      </div>
+      <p class="muted">Sign in with the access token: <code>web.token</code> in the configuration file. If it is not set, the daemon prints a new one in its log at every start.</p>
+      <label for="login-token">Access token</label>
+      <input type="password" id="login-token" name="token" autocomplete="current-password" spellcheck="false" autocapitalize="off" required>
+      <label class="check"><input type="checkbox" id="login-remember"> Keep me signed in on this browser</label>
+      <p id="login-error" class="login-error" role="alert" hidden></p>
+      <button type="submit" class="primary" id="login-submit">Sign in</button>
+    </form>
+  </div>
 
   <div id="banner" class="banner" role="alert" hidden></div>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>

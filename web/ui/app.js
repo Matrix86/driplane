@@ -11,14 +11,23 @@
 
   // ---------------------------------------------------------------- auth
 
-  // The token arrives once in the query string and then lives in
-  // sessionStorage so it does not stay visible in the address bar.
+  // The token comes from the sign-in form, or once from the query string
+  // (the link the daemon prints at startup). It lives in sessionStorage, or
+  // in localStorage when "Keep me signed in" is ticked, and never stays in
+  // the address bar.
+  var TOKEN_KEY = 'driplane-token';
   var params = new URLSearchParams(window.location.search);
   if (params.get('token')) {
-    sessionStorage.setItem('driplane-token', params.get('token'));
+    sessionStorage.setItem(TOKEN_KEY, params.get('token'));
     history.replaceState(null, '', window.location.pathname + window.location.hash);
   }
-  var token = sessionStorage.getItem('driplane-token') || '';
+  var token = sessionStorage.getItem(TOKEN_KEY) || localStorage.getItem(TOKEN_KEY) || '';
+
+  function forgetToken() {
+    token = '';
+    sessionStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(TOKEN_KEY);
+  }
 
   function api(method, path, body) {
     var opts = {
@@ -27,6 +36,10 @@
     };
     if (body !== undefined) { opts.body = JSON.stringify(body); }
     return fetch(path, opts).then(function (res) {
+      if (res.status === 401) {
+        lock('The token is no longer accepted. Sign in again.');
+        throw new Error('Not signed in.');
+      }
       if (res.status === 204) { return null; }
       return res.json().then(function (data) {
         if (!res.ok) { throw new Error(data.error || ('HTTP ' + res.status)); }
@@ -380,11 +393,12 @@
 
   function schedulePoll() {
     clearTimeout(pollTimer);
-    if (document.hidden) { return; }
+    if (document.hidden || !token) { return; }
     pollTimer = setTimeout(function () { refreshStatus().then(schedulePoll); }, POLL_MS);
   }
 
   document.addEventListener('visibilitychange', function () {
+    if (!token) { return; }
     if (!document.hidden) { refreshStatus().then(schedulePoll); }
     else { clearTimeout(pollTimer); }
   });
@@ -1314,9 +1328,12 @@
   };
 
   var logSeq = 0;
+  var logSource = null;
 
   function streamLogs() {
+    if (!token || logSource) { return; }
     var source = new EventSource('api/logs?token=' + encodeURIComponent(token));
+    logSource = source;
     var first = true;
     source.onopen = function () { state.logsConnected = true; };
     source.onmessage = function (event) {
@@ -1344,28 +1361,120 @@
     source.onerror = function () {
       state.logsConnected = false;
       source.close();
+      if (logSource === source) { logSource = null; }
       queueLogRender();
+      // a bad token also ends here (EventSource hides the 401): the next
+      // status poll finds out and shows the sign-in screen
       setTimeout(streamLogs, 3000);
     };
   }
 
+  // ------------------------------------------------------------ sign-in
+
+  // checkToken asks the daemon whether candidate is the token: true, false,
+  // or an error when the daemon cannot be reached.
+  function checkToken(candidate) {
+    return fetch('api/status', { headers: { 'Authorization': 'Bearer ' + candidate } }).then(function (res) {
+      if (res.status === 401) { return false; }
+      if (!res.ok) { throw new Error('The daemon answered HTTP ' + res.status + '.'); }
+      return true;
+    }, function () {
+      throw new Error('The daemon cannot be reached.');
+    });
+  }
+
+  // lock covers the app with the sign-in screen and stops talking to the
+  // daemon. The page underneath is kept, unsaved editor changes included,
+  // and picks up again after signing in.
+  function lock(message) {
+    forgetToken();
+    clearTimeout(pollTimer);
+    if (logSource) { logSource.close(); logSource = null; }
+    document.body.classList.add('locked');
+    $('login').hidden = false;
+    $('login-error').textContent = message || '';
+    $('login-error').hidden = !message;
+    $('login-submit').disabled = false;
+    var input = $('login-token');
+    input.value = '';
+    input.removeAttribute('aria-invalid');
+    setTimeout(function () { input.focus(); }, 0);
+  }
+
+  function unlock() {
+    document.body.classList.remove('locked');
+    $('login').hidden = true;
+    start();
+  }
+
+  $('login-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var candidate = $('login-token').value.trim();
+    if (!candidate) { return; }
+    var btn = $('login-submit');
+    btn.disabled = true;
+    $('login-error').hidden = true;
+    checkToken(candidate).then(function (ok) {
+      btn.disabled = false;
+      if (!ok) {
+        $('login-token').setAttribute('aria-invalid', 'true');
+        $('login-error').textContent = 'That token is not valid.';
+        $('login-error').hidden = false;
+        $('login-token').select();
+        return;
+      }
+      token = candidate;
+      (($('login-remember').checked) ? localStorage : sessionStorage).setItem(TOKEN_KEY, token);
+      unlock();
+    }).catch(function (err) {
+      btn.disabled = false;
+      $('login-error').textContent = err.message;
+      $('login-error').hidden = false;
+    });
+  });
+
+  // Signing out reloads the page, so nothing the daemon sent stays in it;
+  // the unsaved-changes guard still asks first.
+  $('btn-signout').onclick = function () {
+    forgetToken();
+    window.location.reload();
+  };
+
   // --------------------------------------------------------------- boot
 
-  api('GET', 'api/meta').then(function (meta) {
-    state.meta = meta;
-    buildTreeSections(meta.kinds || []);
-    buildReference();
-    loadTree();
-  }).catch(function (err) { diagnostics(err.message, 'error'); });
+  var booted = false;
 
-  route();
-  renderMiniLog();
-  refreshStatus().then(schedulePoll);
-  // relative times ("12 s ago") and the uptime move every second
-  setInterval(function () {
-    if (document.hidden) { return; }
-    tickTimes();
-    if (state.view === 'overview') { renderOverviewSub(); }
-  }, 1000);
-  streamLogs();
+  function start() {
+    if (!booted) {
+      booted = true;
+      route();
+      renderMiniLog();
+      // relative times ("12 s ago") and the uptime move every second
+      setInterval(function () {
+        if (document.hidden) { return; }
+        tickTimes();
+        if (state.view === 'overview') { renderOverviewSub(); }
+      }, 1000);
+    }
+    if (!state.meta.kinds.length) {
+      api('GET', 'api/meta').then(function (meta) {
+        state.meta = meta;
+        buildTreeSections(meta.kinds || []);
+        buildReference();
+        loadTree();
+      }).catch(function (err) { diagnostics(err.message, 'error'); });
+    }
+    refreshStatus().then(schedulePoll);
+    streamLogs();
+  }
+
+  if (!token) {
+    lock('');
+  } else {
+    // a saved token may have been rotated since: check it before showing
+    // anything; if the daemon is down, start anyway and show "unreachable"
+    checkToken(token).then(function (ok) {
+      if (ok) { start(); } else { lock('The saved token is no longer accepted. Sign in again.'); }
+    }, function () { start(); });
+  }
 })();
