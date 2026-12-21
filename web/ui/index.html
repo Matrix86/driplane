@@ -14,7 +14,7 @@
   <title>driplane</title>
   <!-- inline icon: no request to /favicon.ico, which sits outside the UI's
        path when it is served under a prefix -->
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234fd1c5' stroke-width='2.2'%3E%3Cpath d='M12 3c3 4.5 6 7.6 6 11a6 6 0 0 1-12 0c0-3.4 3-6.5 6-11z'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='3 1 18 20' fill='none' stroke='%234fd1c5' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2.5C9 7 6 10.2 6 14a6 6 0 0 0 12 0c0-3.8-3-7-6-11.5z'/%3E%3Cpath d='M9.5 15.5a2.5 2.5 0 0 0 2.5 2.5'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="vendor/codemirror.css">
   <link rel="stylesheet" href="vendor/show-hint.css">
   <link rel="stylesheet" href="style.css">
@@ -22,7 +22,7 @@
 <body>
   <header class="topbar">
     <a class="brand" href="#/overview">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3c3 4.5 6 7.6 6 11a6 6 0 0 1-12 0c0-3.4 3-6.5 6-11z"/></svg>
+      <svg class="drop" width="24" height="24" viewBox="0 0 24 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="body"><path d="M12 2.5C9 7 6 10.2 6 14a6 6 0 0 0 12 0c0-3.8-3-7-6-11.5z"/><path d="M9.5 15.5a2.5 2.5 0 0 0 2.5 2.5"/></g><circle class="drip" cx="12" cy="22.5" r="1.4" fill="currentColor" stroke="none"/></svg>
       <span>driplane</span>
     </a>
     <nav class="tabs" aria-label="Main">
@@ -43,7 +43,7 @@
   <div id="login" class="login" hidden>
     <form id="login-form" class="login-card" novalidate>
       <div class="login-brand">
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3c3 4.5 6 7.6 6 11a6 6 0 0 1-12 0c0-3.4 3-6.5 6-11z"/></svg>
+        <svg class="drop" width="30" height="30" viewBox="0 0 24 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="body"><path d="M12 2.5C9 7 6 10.2 6 14a6 6 0 0 0 12 0c0-3.8-3-7-6-11.5z"/><path d="M9.5 15.5a2.5 2.5 0 0 0 2.5 2.5"/></g><circle class="drip" cx="12" cy="22.5" r="1.4" fill="currentColor" stroke="none"/></svg>
         <h1>driplane</h1>
       </div>
       <p class="muted">Sign in with the access token: <code>web.token</code> in the configuration file. If it is not set, the daemon prints a new one in its log at every start.</p>

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://github.com/Matrix86/driplane/raw/gh-pages/logo.png" alt="Driplane Logo" width="300"/>
+  <img src="src_docs/static/logo.svg" alt="Driplane Logo" width="160"/>
 </p>
 
 <p align="center">
